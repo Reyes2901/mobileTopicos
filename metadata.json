@@ -1,0 +1,8 @@
+{
+  "name": "Aura ERP Mobile AI",
+  "description": "Mobile-first ERP with Local AI integration for inventory, customers, and sales. Powered by Clean Architecture.",
+  "requestFramePermissions": [
+    "microphone"
+  ],
+  "majorCapabilities": []
+}

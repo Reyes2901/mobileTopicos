@@ -1,0 +1,24 @@
+root ::= object
+object ::= "{" space items "}" space
+items ::= item ("," space item)*
+item ::= route | name | quantity | price | customer | product | supplier
+
+route ::= "\"route\"" space ":" space "\"" (
+    "create_customer" | 
+    "add_product" | 
+    "create_purchase" | 
+    "create_sale" | 
+    "update_inventory" | 
+    "register_supplier"
+) "\""
+
+name ::= "\"name\"" space ":" space "\"" [^\"]* "\""
+customer ::= "\"customer\"" space ":" space "\"" [^\"]* "\""
+product ::= "\"product\"" space ":" space "\"" [^\"]* "\""
+supplier ::= "\"supplier\"" space ":" space "\"" [^\"]* "\""
+
+quantity ::= "\"quantity\"" space ":" space number
+price ::= "\"price\"" space ":" space number
+
+number ::= [0-9]+ ("." [0-9]+)?
+space ::= " "*

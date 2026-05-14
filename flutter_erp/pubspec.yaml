@@ -1,0 +1,39 @@
+name: aura_erp_ai
+description: ERP Mobile con IA local integrada (Gemma-2B llama.cpp).
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.0.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.2
+  dio: ^5.3.3
+  provider: ^6.1.1
+  riverpod: ^2.4.9
+  flutter_riverpod: ^2.4.9
+  go_router: ^12.1.3
+  json_annotation: ^4.8.1
+  speech_to_text: ^6.6.0
+  permission_handler: ^11.1.0
+  google_fonts: ^6.1.0
+  motion: ^0.0.1
+  flutter_spinkit: ^5.2.0
+  path_provider: ^2.1.1
+  # Llama.cpp integration (pseudo-package, adjust to specific ffi implementation)
+  # llama_cpp_flutter: ^0.0.1 
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  build_runner: ^2.4.6
+  json_serializable: ^6.7.1
+  flutter_lints: ^3.0.1
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/models/gemma.gguf
+    - assets/prompts/erp_prompt.txt
+    - assets/grammar/erp.gbnf
