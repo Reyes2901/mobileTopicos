@@ -1,99 +1,125 @@
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
-import { Users, Package, TrendingUp, DollarSign, Plus, ShoppingCart } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import {
+  Users, Package, ShoppingBag, ShoppingCart,
+  Brain, Sparkles, ChevronRight, Wifi, WifiOff,
+} from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import { API_BASE, healthCheck } from '../services/erpApi';
 
-const data = [
-  { name: 'Lun', ventas: 4000 },
-  { name: 'Mar', ventas: 3000 },
-  { name: 'Mie', ventas: 2000 },
-  { name: 'Jue', ventas: 2780 },
-  { name: 'Vie', ventas: 1890 },
-  { name: 'Sab', ventas: 2390 },
-  { name: 'Dom', ventas: 3490 },
+const QUICK_CARDS = [
+  { icon: Users,       label: 'Clientes',   path: '/customers',  from: 'from-indigo-500', to: 'to-purple-500' },
+  { icon: Package,     label: 'Inventario', path: '/inventory',  from: 'from-blue-500',   to: 'to-cyan-500'   },
+  { icon: ShoppingBag, label: 'Compras',    path: '/purchases',  from: 'from-orange-500', to: 'to-amber-500'  },
+  { icon: ShoppingCart,label: 'Ventas',     path: '/sales',      from: 'from-emerald-500',to: 'to-teal-500'   },
 ];
 
 export function Dashboard() {
   const navigate = useNavigate();
+  const [backendOnline, setBackendOnline] = useState<boolean | null>(null);
 
-  const stats = [
-    { label: 'Ingresos', value: '$12,450', icon: DollarSign, color: 'bg-emerald-500', trend: '+12.5%' },
-    { label: 'Productos', value: '450', icon: Package, color: 'bg-blue-500', trend: '+3.2%' },
-    { label: 'Clientes', value: '1,280', icon: Users, color: 'bg-violet-500', trend: '+5.4%' },
-  ];
+  useEffect(() => {
+    healthCheck().then(setBackendOnline);
+    const interval = setInterval(() => healthCheck().then(setBackendOnline), 15_000);
+    return () => clearInterval(interval);
+  }, []);
+
+  const statusColor =
+    backendOnline === null ? 'bg-slate-400 animate-pulse' :
+    backendOnline          ? 'bg-emerald-500'             :
+                             'bg-red-500';
+  const statusLabel =
+    backendOnline === null ? 'Verificando...' :
+    backendOnline          ? 'ERP Online'     :
+                             'ERP Offline';
 
   return (
-    <div className="flex flex-col h-full bg-slate-50">
-      {/* Header */}
-      <header className="px-6 pt-8 pb-4">
-        <h1 className="text-2xl font-bold text-slate-900">Dashboard ERP</h1>
-        <p className="text-sm text-slate-500">Bienvenido de nuevo, Administrador</p>
+    <div className="flex flex-col min-h-full bg-slate-50">
+
+      {/* ── Header ──────────────────────────────────────────────────────────── */}
+      <header className="px-6 pt-10 pb-6 bg-white border-b border-slate-100">
+        <div className="flex items-start justify-between">
+          <div>
+            <p className="text-xs font-semibold text-slate-400 uppercase tracking-widest mb-1">Aura ERP</p>
+            <h1 className="text-2xl font-bold text-slate-900 leading-tight">Dashboard</h1>
+          </div>
+
+          {/* Backend status pill */}
+          <button
+            onClick={() => healthCheck().then(setBackendOnline)}
+            className="flex items-center gap-2 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 rounded-full transition-colors"
+          >
+            <span className={`w-2 h-2 rounded-full shrink-0 ${statusColor}`} />
+            <span className="text-xs font-medium text-slate-600 flex items-center gap-1">
+              {backendOnline ? <Wifi size={11} /> : <WifiOff size={11} />}
+              {statusLabel}
+            </span>
+          </button>
+        </div>
       </header>
 
-      <div className="flex-1 overflow-y-auto px-6 space-y-6 pb-6">
-        {/* Stats Grid */}
-        <div className="grid grid-cols-2 gap-4">
-          {stats.map((stat) => (
-            <div key={stat.label} className="p-4 bg-white border border-slate-200 rounded-2xl shadow-sm space-y-3">
-              <div className={`${stat.color} w-10 h-10 rounded-xl flex items-center justify-center text-white`}>
-                <stat.icon size={20} />
+      <div className="flex-1 px-6 py-6 space-y-6">
+
+        {/* ── AI Hero section ─────────────────────────────────────────────── */}
+        <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-violet-600 via-indigo-600 to-blue-600 p-6 shadow-lg shadow-indigo-200">
+          {/* Decorative blobs */}
+          <div className="absolute -top-8 -right-8 w-36 h-36 bg-white/10 rounded-full blur-2xl" />
+          <div className="absolute -bottom-6 -left-6 w-28 h-28 bg-white/5 rounded-full blur-xl" />
+
+          <div className="relative z-10 space-y-4">
+            <div className="flex items-center gap-2">
+              <div className="w-9 h-9 bg-white/20 rounded-xl flex items-center justify-center backdrop-blur-sm">
+                <Brain size={18} className="text-white" />
               </div>
               <div>
-                <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-widest">{stat.label}</h3>
-                <div className="flex items-baseline gap-2">
-                  <span className="text-xl font-bold text-slate-800">{stat.value}</span>
-                  <span className="text-[10px] text-emerald-500 font-bold">{stat.trend}</span>
-                </div>
+                <p className="text-white/70 text-xs font-semibold uppercase tracking-widest">Inteligencia Artificial</p>
+                <p className="text-white font-bold text-base leading-tight">Aura AI Assistant</p>
               </div>
             </div>
-          ))}
-          <div 
-             onClick={() => navigate('/ai')}
-             className="p-4 bg-blue-600 border border-blue-700 rounded-2xl shadow-sm flex flex-col justify-between text-white cursor-pointer hover:bg-blue-700 transition-all"
-          >
-            <div className="w-10 h-10 bg-white/20 rounded-xl flex items-center justify-center">
-              <Plus size={20} />
-            </div>
-            <div>
-              <h3 className="text-xs font-semibold uppercase tracking-widest opacity-80">Nueva Acción</h3>
-              <span className="text-sm font-bold">Usar IA</span>
-            </div>
+
+            <p className="text-white/80 text-sm leading-relaxed">
+              Habla o escribe en lenguaje natural para crear clientes, registrar ventas y gestionar el inventario.
+            </p>
+
+            <button
+              id="btn-nueva-accion-ia"
+              onClick={() => navigate('/ai')}
+              className="w-full flex items-center justify-center gap-2 py-3.5 px-6 bg-white text-indigo-700 font-bold rounded-2xl shadow-sm hover:bg-indigo-50 active:scale-95 transition-all text-sm"
+            >
+              <Sparkles size={16} />
+              Nueva Acción con IA
+            </button>
           </div>
+        </section>
+
+        {/* ── Quick access cards ───────────────────────────────────────────── */}
+        <section>
+          <h2 className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-3">Acceso Rápido</h2>
+          <div className="grid grid-cols-2 gap-3">
+            {QUICK_CARDS.map(({ icon: Icon, label, path, from, to }) => (
+              <button
+                key={path}
+                id={`quick-${label.toLowerCase()}`}
+                onClick={() => navigate(path)}
+                className="group flex items-center justify-between p-4 bg-white border border-slate-200 rounded-2xl shadow-sm hover:shadow-md hover:-translate-y-0.5 active:scale-95 transition-all"
+              >
+                <div className="flex items-center gap-3">
+                  <div className={`w-9 h-9 rounded-xl bg-gradient-to-br ${from} ${to} flex items-center justify-center shadow-sm`}>
+                    <Icon size={16} className="text-white" />
+                  </div>
+                  <span className="text-sm font-semibold text-slate-700">{label}</span>
+                </div>
+                <ChevronRight size={14} className="text-slate-300 group-hover:text-slate-500 transition-colors" />
+              </button>
+            ))}
+          </div>
+        </section>
+
+        {/* ── API info strip ───────────────────────────────────────────────── */}
+        <div className="flex items-center gap-2 px-4 py-3 bg-slate-100 rounded-xl">
+          <span className={`w-2 h-2 rounded-full shrink-0 ${statusColor}`} />
+          <p className="text-xs text-slate-500 font-mono truncate">{API_BASE}</p>
         </div>
 
-        {/* Chart Section */}
-        <div className="p-6 bg-white border border-slate-200 rounded-2xl shadow-sm space-y-4">
-          <div className="flex justify-between items-center">
-            <h2 className="font-bold text-slate-800 flex items-center gap-2">
-              <TrendingUp size={18} className="text-blue-500" />
-              Ventas Semanales
-            </h2>
-          </div>
-          <div className="h-48 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={data}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: '#64748b' }} />
-                <Tooltip 
-                  cursor={{ fill: '#f8fafc' }}
-                  contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }}
-                />
-                <Bar dataKey="ventas" fill="#3b82f6" radius={[4, 4, 0, 0]} barSize={24} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-
-        {/* Quick Actions */}
-        <div className="grid grid-cols-2 gap-4">
-          <button onClick={() => navigate('/sales')} className="p-4 bg-slate-900 text-white rounded-2xl flex flex-col items-center gap-2 font-medium">
-            <DollarSign size={20} />
-            Nueva Venta
-          </button>
-          <button onClick={() => navigate('/purchases')} className="p-4 bg-white border border-slate-200 text-slate-800 rounded-2xl flex flex-col items-center gap-2 font-medium">
-            <ShoppingCart size={20} />
-            Nueva Compra
-          </button>
-        </div>
       </div>
     </div>
   );

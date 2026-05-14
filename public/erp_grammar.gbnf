@@ -1,0 +1,30 @@
+# ERP Grammar para forzar formato JSON exacto
+root ::= "{" ws route ws ":" ws data ws "}"
+
+# Rutas permitidas (solo 3 como pide tu profesor)
+route ::= "\"add_product\"" | "\"create_customer\"" | "\"create_sale\""
+
+# Data para add_product: {"name": "string", "quantity": number}
+add_product_data ::= "{" ws 
+    "\"name\"" ws ":" ws string ws "," ws 
+    "\"quantity\"" ws ":" ws number 
+"}"
+
+# Data para create_customer: {"name": "string"}
+create_customer_data ::= "{" ws 
+    "\"name\"" ws ":" ws string 
+"}"
+
+# Data para create_sale: {"product": "string", "quantity": number, "price": number}
+create_sale_data ::= "{" ws 
+    "\"product\"" ws ":" ws string ws "," ws 
+    "\"quantity\"" ws ":" ws number ws "," ws 
+    "\"price\"" ws ":" ws number 
+"}"
+
+data ::= add_product_data | create_customer_data | create_sale_data
+
+# Tipos base
+string ::= "\"" [^\"]* "\""
+number ::= [0-9]+ ("." [0-9]+)?
+ws ::= [ \t\n]*
