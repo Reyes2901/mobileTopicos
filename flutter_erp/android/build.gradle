@@ -1,0 +1,2 @@
+
+subprojects { tasks.withType(GroupableProductFlavor) { flavor -> flavor.compileSdkVersion 36; flavor.buildToolsVersion '36.0.0' } }

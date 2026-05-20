@@ -5,21 +5,35 @@ import {
 } from 'lucide-react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import {
-  ventasApi, comprasApi,
-  type Venta, type Compra,
+  ventasApi, comprasApi, clientesApi, inventarioApi,
+  type Venta, type Compra, type Cliente, type Producto
 } from '../services/erpApi';
 
-// ─── Mocks ────────────────────────────────────────────────────────────────────
+// ─── Mocks de Respaldo ────────────────────────────────────────────────────────
 const MOCK_SALES: Venta[] = [
   { id: 101, cliente_id: 1, total: 42.50, created_at: '2026-05-14T10:00:00', detalles: [{ id: 1, producto_id: 1, cantidad: 10, precio_unitario: 3.50, subtotal: 35.00 }, { id: 2, producto_id: 3, cantidad: 2, precio_unitario: 3.75, subtotal: 7.50 }] },
   { id: 102, cliente_id: 2, total: 18.90, created_at: '2026-05-13T15:30:00', detalles: [{ id: 3, producto_id: 5, cantidad: 2, precio_unitario: 8.90, subtotal: 17.80 }, { id: 4, producto_id: 2, cantidad: 1, precio_unitario: 1.10, subtotal: 1.10 }] },
-  { id: 103, cliente_id: 3, total: 9.00,  created_at: '2026-05-12T08:15:00', detalles: [{ id: 5, producto_id: 3, cantidad: 3, precio_unitario: 3.00, subtotal: 9.00 }] },
+  { id: 103, cliente_id: 3, total: 9.00, created_at: '2026-05-12T08:15:00', detalles: [{ id: 5, producto_id: 3, cantidad: 3, precio_unitario: 3.00, subtotal: 9.00 }] },
 ];
 
 const MOCK_PURCHASES: Compra[] = [
   { id: 201, proveedor: 'Distribuidora Norte', total: 350.00, created_at: '2026-05-14T09:00:00', detalles: [{ id: 1, producto_id: 1, cantidad: 100, precio_unitario: 3.50, subtotal: 350.00 }] },
-  { id: 202, proveedor: 'Alimentos del Sur',   total: 89.00,  created_at: '2026-05-13T11:00:00', detalles: [{ id: 2, producto_id: 5, cantidad: 10,  precio_unitario: 8.90, subtotal: 89.00 }] },
-  { id: 203, proveedor: 'Panadería Central',   total: 55.00,  created_at: '2026-05-10T07:30:00', detalles: [{ id: 3, producto_id: 4, cantidad: 20,  precio_unitario: 2.75, subtotal: 55.00 }] },
+  { id: 202, proveedor: 'Alimentos del Sur', total: 89.00, created_at: '2026-05-13T11:00:00', detalles: [{ id: 2, producto_id: 5, cantidad: 10, precio_unitario: 8.90, subtotal: 89.00 }] },
+  { id: 203, proveedor: 'Panadería Central', total: 55.00, created_at: '2026-05-10T07:30:00', detalles: [{ id: 3, producto_id: 4, cantidad: 20, precio_unitario: 2.75, subtotal: 55.00 }] },
+];
+
+const MOCK_CUSTOMERS = [
+  { id: 1, nombre: 'Jesus Reyes' },
+  { id: 2, nombre: 'Ana López' },
+  { id: 3, nombre: 'Carlos Pérez' }
+];
+
+const MOCK_PRODUCTS = [
+  { id: 1, nombre: 'Coca Colas' },
+  { id: 2, nombre: 'Agua Mineral' },
+  { id: 3, nombre: 'Jugos Naturales' },
+  { id: 4, nombre: 'Pan de Trigo' },
+  { id: 5, nombre: 'Snacks Mixtos' }
 ];
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -28,16 +42,25 @@ function fmtDate(iso: string) {
   catch { return iso; }
 }
 
-function ItemsDetail({ detalles }: { detalles: Venta['detalles'] | Compra['detalles'] }) {
+// Pasamos la lista de productos como prop para poder buscar el nombre por ID
+function ItemsDetail({ detalles, products }: { detalles: any[], products: Producto[] }) {
   if (!detalles?.length) return null;
   return (
     <div className="mt-2 pl-3 border-l-2 border-slate-200 space-y-1">
-      {detalles.map((d, i) => (
-        <div key={i} className="flex justify-between text-xs text-slate-500">
-          <span>Prod.#{d.producto_id} × {d.cantidad} @ ${d.precio_unitario.toFixed(2)}</span>
-          <span className="font-mono">${d.subtotal.toFixed(2)}</span>
-        </div>
-      ))}
+      {detalles.map((d, i) => {
+        // BUSQUEDA DINÁMICA: Buscamos el nombre en el catálogo cruzando el producto_id
+        const prodMatch = products.find(p => p.id === d.producto_id);
+        const nombreProducto = prodMatch?.nombre || d.nombre || 'Producto Desconocido';
+
+        return (
+          <div key={i} className="flex justify-between text-xs text-slate-500">
+            <span>
+              Prod.#{d.producto_id}: {nombreProducto} × {d.cantidad} @ ${d.precio_unitario.toFixed(2)}
+            </span>
+            <span className="font-mono">${d.subtotal.toFixed(2)}</span>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -55,20 +78,37 @@ function ErrorBanner({ msg }: { msg: string }) {
 // ═══════════════════════════════════════════════════════════════════════════════
 export function Sales() {
   const navigate = useNavigate();
-  const [sales, setSales]     = useState<Venta[]>([]);
+  const [sales, setSales] = useState<Venta[]>([]);
+  const [customers, setCustomers] = useState<any[]>([]);
+  const [products, setProducts] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError]     = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<number | null>(null);
   const [useMock, setUseMock] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true); setError(null);
     try {
-      const res = await ventasApi.list();
-      if (res.success && Array.isArray(res.data)) { setSales(res.data); setUseMock(false); }
-      else throw new Error(res.message);
+      // Cargamos ventas, clientes e inventario en paralelo para poder hacer el lookup cruzado
+      const [resSales, resCust, resProd] = await Promise.all([
+        ventasApi.list(),
+        clientesApi.list().catch(() => ({ success: false, data: [] })),
+        inventarioApi.list().catch(() => ({ success: false, data: [] }))
+      ]);
+
+      if (resSales.success && Array.isArray(resSales.data)) {
+        setSales(resSales.data);
+        setCustomers(resCust.success ? resCust.data : MOCK_CUSTOMERS);
+        setProducts(resProd.success ? resProd.data : MOCK_PRODUCTS);
+        setUseMock(false);
+      } else {
+        throw new Error(resSales.message);
+      }
     } catch (e: any) {
-      setSales(MOCK_SALES); setUseMock(true);
+      setSales(MOCK_SALES);
+      setCustomers(MOCK_CUSTOMERS);
+      setProducts(MOCK_PRODUCTS);
+      setUseMock(true);
       setError(`Demo: ${e?.message ?? 'backend no disponible'}`);
     } finally { setLoading(false); }
   }, []);
@@ -129,24 +169,30 @@ export function Sales() {
               <div className="h-3 w-20 bg-slate-100 rounded" />
             </div>
           ))
-        ) : sales.map(v => (
-          <div key={v.id} className="bg-white">
-            <button
-              onClick={() => setExpanded(expanded === v.id ? null : v.id)}
-              className="w-full grid grid-cols-[1fr_auto_24px] px-6 py-4 hover:bg-emerald-50/40 transition-colors items-start gap-4 text-left"
-            >
-              <div className="min-w-0">
-                <p className="font-semibold text-slate-800 text-sm">
-                  Venta #{v.id} — Cliente #{v.cliente_id}
-                </p>
-                <p className="text-xs text-slate-400 mt-0.5 font-mono">{fmtDate(v.created_at)}</p>
-                {expanded === v.id && <ItemsDetail detalles={v.detalles} />}
-              </div>
-              <p className="font-mono font-bold text-emerald-600 text-sm whitespace-nowrap">${v.total.toFixed(2)}</p>
-              <ChevronDown size={14} className={`text-slate-400 mt-0.5 transition-transform ${expanded === v.id ? 'rotate-180' : ''}`} />
-            </button>
-          </div>
-        ))}
+        ) : sales.map(v => {
+          // CRUCE DE DATOS DINÁMICO: Buscamos el objeto cliente correspondiente usando el cliente_id
+          const clientMatch = customers.find(c => c.id === v.cliente_id);
+          const nombreCliente = clientMatch?.nombre || v.nombre || 'Desconocido';
+
+          return (
+            <div key={v.id} className="bg-white">
+              <button
+                onClick={() => setExpanded(expanded === v.id ? null : v.id)}
+                className="w-full grid grid-cols-[1fr_auto_24px] px-6 py-4 hover:bg-emerald-50/40 transition-colors items-start gap-4 text-left"
+              >
+                <div className="min-w-0">
+                  <p className="font-semibold text-slate-800 text-sm">
+                    Venta: {v.id}<br />Cliente: {v.cliente_id}<br />Nombre: {nombreCliente}
+                  </p>
+                  <p className="text-xs text-slate-400 mt-0.5 font-mono">{fmtDate(v.created_at)}</p>
+                  {expanded === v.id && <ItemsDetail detalles={v.detalles} products={products} />}
+                </div>
+                <p className="font-mono font-bold text-emerald-600 text-sm whitespace-nowrap">${v.total.toFixed(2)}</p>
+                <ChevronDown size={14} className={`text-slate-400 mt-0.5 transition-transform ${expanded === v.id ? 'rotate-180' : ''}`} />
+              </button>
+            </div>
+          );
+        })}
       </div>
 
       <button
@@ -166,19 +212,31 @@ export function Sales() {
 export function Purchases() {
   const navigate = useNavigate();
   const [purchases, setPurchases] = useState<Compra[]>([]);
-  const [loading, setLoading]     = useState(true);
-  const [error, setError]         = useState<string | null>(null);
-  const [expanded, setExpanded]   = useState<number | null>(null);
-  const [useMock, setUseMock]     = useState(false);
+  const [products, setProducts] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState<number | null>(null);
+  const [useMock, setUseMock] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true); setError(null);
     try {
-      const res = await comprasApi.list();
-      if (res.success && Array.isArray(res.data)) { setPurchases(res.data); setUseMock(false); }
-      else throw new Error(res.message);
+      const [resPurchases, resProd] = await Promise.all([
+        comprasApi.list(),
+        inventarioApi.list().catch(() => ({ success: false, data: [] }))
+      ]);
+
+      if (resPurchases.success && Array.isArray(resPurchases.data)) {
+        setPurchases(resPurchases.data);
+        setProducts(resProd.success ? resProd.data : MOCK_PRODUCTS);
+        setUseMock(false);
+      } else {
+        throw new Error(resPurchases.message);
+      }
     } catch (e: any) {
-      setPurchases(MOCK_PURCHASES); setUseMock(true);
+      setPurchases(MOCK_PURCHASES);
+      setProducts(MOCK_PRODUCTS);
+      setUseMock(true);
       setError(`Demo: ${e?.message ?? 'backend no disponible'}`);
     } finally { setLoading(false); }
   }, []);
@@ -248,7 +306,8 @@ export function Purchases() {
               <div className="min-w-0">
                 <p className="font-semibold text-slate-800 text-sm">{c.proveedor}</p>
                 <p className="text-xs text-slate-400 mt-0.5 font-mono">{fmtDate(c.created_at)} · #{c.id}</p>
-                {expanded === c.id && <ItemsDetail detalles={c.detalles} />}
+                {/* Pasamos también los productos mapeados a los detalles de compras */}
+                {expanded === c.id && <ItemsDetail detalles={c.detalles} products={products} />}
               </div>
               <p className="font-mono font-bold text-orange-600 text-sm whitespace-nowrap">${c.total.toFixed(2)}</p>
               <ChevronDown size={14} className={`text-slate-400 mt-0.5 transition-transform ${expanded === c.id ? 'rotate-180' : ''}`} />
@@ -269,7 +328,7 @@ export function Purchases() {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// HISTORY
+// HISTORY & JSON PREVIEW INTACTOS ABAJO ...
 // ═══════════════════════════════════════════════════════════════════════════════
 export function History() {
   const navigate = useNavigate();
@@ -298,9 +357,6 @@ export function History() {
   );
 }
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// JSON PREVIEW
-// ═══════════════════════════════════════════════════════════════════════════════
 export function JsonPreview() {
   const navigate = useNavigate();
   const location = useLocation();

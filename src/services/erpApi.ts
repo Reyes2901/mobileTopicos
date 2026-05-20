@@ -12,8 +12,8 @@
  */
 
 // ─── Config ──────────────────────────────────────────────────────────────────
-export const API_BASE =
-  (import.meta as any).env?.VITE_API_URL ?? 'http://localhost:8000/api';
+export const API_BASE = (import.meta as any).VITE_API_URL || 'http://192.168.0.9:8000/api';
+//(import.meta as any).env?.VITE_API_URL ?? 'http://localhost:8000/api';
 
 // ─── Generic APIResponse wrapper ─────────────────────────────────────────────
 export interface APIResponse<T = unknown> {
@@ -243,9 +243,9 @@ export async function dispatchAiCommand(aiJson: Record<string, any>): Promise<{
     case 'add_product':
     case 'create_product': {
       const payload: ProductoCreate = {
-        nombre:    aiJson.name ?? aiJson.nombre ?? 'Producto sin nombre',
-        precio:    aiJson.precio ?? aiJson.price ?? 1,
-        stock:     aiJson.quantity ?? aiJson.stock ?? 0,
+        nombre: aiJson.name ?? aiJson.nombre ?? 'Producto sin nombre',
+        precio: aiJson.precio ?? aiJson.price ?? 1,
+        stock: aiJson.quantity ?? aiJson.stock ?? 0,
         categoria: aiJson.categoria ?? 'General',
         descripcion: aiJson.descripcion ?? `Agregado por IA`,
       };
@@ -258,9 +258,9 @@ export async function dispatchAiCommand(aiJson: Record<string, any>): Promise<{
     case 'add_client': {
       const rawName: string = aiJson.name ?? aiJson.nombre ?? 'Cliente';
       const payload: ClienteCreate = {
-        nombre:    rawName,
-        email:     aiJson.email ?? `${rawName.toLowerCase().replace(/\s+/g, '.')}@erp.local`,
-        telefono:  aiJson.telefono ?? aiJson.phone ?? '00000000',
+        nombre: rawName,
+        email: aiJson.email ?? `${rawName.toLowerCase().replace(/\s+/g, '.')}@erp.local`,
+        telefono: aiJson.telefono ?? aiJson.phone ?? '00000000',
         direccion: aiJson.direccion ?? aiJson.address ?? 'Pendiente',
       };
       const response = await clientesApi.create(payload);
@@ -285,8 +285,8 @@ export async function dispatchAiCommand(aiJson: Record<string, any>): Promise<{
         proveedor: aiJson.proveedor ?? aiJson.supplier ?? 'Proveedor genérico',
         productos: aiJson.productos ?? [
           {
-            producto_id:    aiJson.producto_id ?? 1,
-            cantidad:       aiJson.quantity ?? aiJson.cantidad ?? 1,
+            producto_id: aiJson.producto_id ?? 1,
+            cantidad: aiJson.quantity ?? aiJson.cantidad ?? 1,
             precio_unitario: aiJson.precio_unitario ?? aiJson.price ?? 1,
           },
         ],

@@ -56,24 +56,24 @@ function fallbackParse(text: string): Record<string, any> {
 
 // ═══════════════════════════════════════════════════════════════════════════════
 export function AIScreen() {
-  const navigate  = useNavigate();
-  const abortRef  = useRef<AbortController | null>(null);
+  const navigate = useNavigate();
+  const abortRef = useRef<AbortController | null>(null);
 
   // ── State ──────────────────────────────────────────────────────────────────
-  const [input, setInput]             = useState('');
-  const [isThinking, setIsThinking]   = useState(false);
-  const [isSending, setIsSending]     = useState(false);
-  const [result, setResult]           = useState<Record<string, any> | null>(null);
-  const [rawLlmText, setRawLlmText]   = useState<string | null>(null);  // texto crudo del LLM
+  const [input, setInput] = useState('');
+  const [isThinking, setIsThinking] = useState(false);
+  const [isSending, setIsSending] = useState(false);
+  const [result, setResult] = useState<Record<string, any> | null>(null);
+  const [rawLlmText, setRawLlmText] = useState<string | null>(null);  // texto crudo del LLM
   const [isListening, setIsListening] = useState(false);
-  const [log, setLog]                 = useState<LogEntry | null>(null);
-  const [showLog, setShowLog]         = useState(false);
-  const [sendResult, setSendResult]   = useState<{ ok: boolean; msg: string } | null>(null);
+  const [log, setLog] = useState<LogEntry | null>(null);
+  const [showLog, setShowLog] = useState(false);
+  const [sendResult, setSendResult] = useState<{ ok: boolean; msg: string } | null>(null);
 
   // llama.cpp server status
-  const [llamaOnline, setLlamaOnline]   = useState<boolean | null>(null);
+  const [llamaOnline, setLlamaOnline] = useState<boolean | null>(null);
   const [usedFallback, setUsedFallback] = useState(false);
-  const [thinkingMsg, setThinkingMsg]   = useState('Procesando...');
+  const [thinkingMsg, setThinkingMsg] = useState('Procesando...');
 
   // Grammar (opcional — se carga desde /erp_grammar.gbnf)
   const grammarRef = useRef<string | undefined>(undefined);
@@ -199,10 +199,10 @@ export function AIScreen() {
     const SR = (window as any).SpeechRecognition ?? (window as any).webkitSpeechRecognition;
     if (!SR) { alert('Tu navegador no soporta reconocimiento de voz'); return; }
     const rec = new SR();
-    rec.lang      = 'es-ES';
-    rec.onstart   = () => setIsListening(true);
-    rec.onresult  = (e: any) => { setInput(e.results[0][0].transcript); setIsListening(false); };
-    rec.onerror   = () => { setIsListening(false); alert('Error al escuchar'); };
+    rec.lang = 'es-ES';
+    rec.onstart = () => setIsListening(true);
+    rec.onresult = (e: any) => { setInput(e.results[0][0].transcript); setIsListening(false); };
+    rec.onerror = () => { setIsListening(false); alert('Error al escuchar'); };
     rec.start();
   };
 
@@ -221,7 +221,7 @@ export function AIScreen() {
       <header className="px-6 pt-8 pb-4 bg-white border-b border-slate-200">
         <div className="flex justify-between items-start">
           <div>
-            <h1 className="text-2xl font-bold text-slate-900">🤖 Aura AI</h1>
+            <h1 className="text-2xl font-bold text-slate-900">Aura AI</h1>
             <p className="text-sm text-slate-500 mt-0.5">ERP con inferencia local</p>
           </div>
 
@@ -259,8 +259,8 @@ export function AIScreen() {
             onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSend(); } }}
             placeholder={
               llamaOnline === null ? 'Verificando servidor...' :
-              llamaOnline          ? "Ej: 'Agregar 50 Sprite 1.5L a 3.00' · 'Nuevo cliente María'" :
-                                     "Modo fallback — Ej: 'Agregar 10 Coca Cola' · 'Venta cliente 1'"
+                llamaOnline ? "Ej: 'Agregar 50 Sprite 1.5L a 3.00' · 'Nuevo cliente María'" :
+                  "Modo fallback — Ej: 'Agregar 10 Coca Cola' · 'Venta cliente 1'"
             }
             disabled={isThinking}
             className={cn(

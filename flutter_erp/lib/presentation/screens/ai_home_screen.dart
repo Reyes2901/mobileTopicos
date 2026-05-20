@@ -1,3 +1,4 @@
+// screens/ai_home_screen.dart
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -18,10 +19,24 @@ class _AIHomeScreenState extends ConsumerState<AIHomeScreen> {
   
   bool _isListening = false;
   bool _isProcessing = false;
+  bool _isSendingToERP = false; 
   Map<String, dynamic>? _generatedJson;
 
+  // Inicializar modelo local automáticamente desde OBB al entrar a la vista
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(() async {
+      final aiService = ref.read(aiServiceProvider);
+      if (!aiService.isModelLoaded) {
+        await aiService.initModel();
+      }
+    });
+  }
+
+  /// PASO 1: Inferencia local mediante la gramática GBNF (Generación de JSON)
   Future<void> _process() async {
-    final text = _controller.text;
+    final text = _controller.text.trim();
     if (text.isEmpty) return;
 
     setState(() {
@@ -38,7 +53,56 @@ class _AIHomeScreenState extends ConsumerState<AIHomeScreen> {
     } catch (e) {
       setState(() => _isProcessing = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text("Error IA: $e")),
+        SnackBar(content: Text("Error de Inferencia IA: $e")),
+      );
+    }
+  }
+
+  /// PASO 2: Confirmación manual del usuario. Resuelve nombres a IDs e impacta el ERP.
+  Future<void> _enviarAccionAlERP() async {
+    if (_generatedJson == null || _generatedJson!['route'] == 'unknown') return;
+
+    setState(() => _isSendingToERP = true);
+
+    try {
+      // Invocamos el orquestador del erp_service que mapea e indexa los IDs
+      final response = await ref.read(erpServiceProvider).processAIAction(_generatedJson!);
+      
+      setState(() {
+        _isSendingToERP = false;
+        _generatedJson = null; // Limpiamos el JSON tras el éxito
+      });
+      
+      _controller.clear(); // Limpiamos la caja de texto original
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text("Éxito: Operación consolidada en ERP. ID de Registro: ${response.data['data']['id']}"),
+          backgroundColor: Colors.green,
+        ),
+      );
+    } catch (e) {
+      setState(() => _isSendingToERP = false);
+      
+      // Capturamos los errores controlados devueltos por FastAPI (Ej: Stock Insuficiente o Falta Cliente)
+      showDialog(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Row(
+            children: [
+              Icon(Icons.warning_amber_rounded, color: Colors.orange),
+              SizedBox(width: 8),
+              Text("Validación de Negocio"),
+            ],
+          ),
+          content: Text(e.toString().replaceAll("Exception: ", "")),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text("Entendido"),
+            )
+          ],
+        ),
       );
     }
   }
@@ -62,24 +126,25 @@ class _AIHomeScreenState extends ConsumerState<AIHomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
+    return SingleChildScrollView( 
       padding: const EdgeInsets.all(16.0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const Text(
-            "Asistente IA ERP",
+            "Asistente IA ERP Local",
             style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 8),
-          const Text("Instrucciones por voz o texto"),
+          const Text("Instrucciones directas por voz o texto", style: TextStyle(color: Colors.grey)),
           const SizedBox(height: 24),
           
           TextField(
             controller: _controller,
             maxLines: 4,
+            enabled: !_isProcessing && !_isSendingToERP,
             decoration: InputDecoration(
-              hintText: "¿Qué deseas procesar? (ej. 'Agregar 20 Coca Cola')",
+              hintText: "¿Qué deseas procesar? (ej. 'Vende 5 unidades de Coca Cola a Belsy123')",
               border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
               filled: true,
               fillColor: Colors.white,
@@ -91,7 +156,7 @@ class _AIHomeScreenState extends ConsumerState<AIHomeScreen> {
             children: [
               Expanded(
                 child: IconButton(
-                  onPressed: _listen,
+                  onPressed: _isProcessing || _isSendingToERP ? null : _listen,
                   icon: Icon(_isListening ? Icons.mic : Icons.mic_none),
                   color: _isListening ? Colors.red : Colors.blue,
                   iconSize: 32,
@@ -99,7 +164,7 @@ class _AIHomeScreenState extends ConsumerState<AIHomeScreen> {
               ),
               Expanded(
                 child: ElevatedButton.icon(
-                  onPressed: _isProcessing ? null : _process,
+                  onPressed: _isProcessing || _isSendingToERP ? null : _process,
                   icon: const Icon(Icons.auto_awesome),
                   label: const Text("Procesar"),
                   style: ElevatedButton.styleFrom(
@@ -115,7 +180,7 @@ class _AIHomeScreenState extends ConsumerState<AIHomeScreen> {
             const Center(child: CircularProgressIndicator()),
             
           if (_generatedJson != null) ...[
-            const Text("JSON GENERADO:", style: TextStyle(fontWeight: FontWeight.bold)),
+            const Text("ENTIDADES EXTRAÍDAS (IA LOCAL OBB):", style: TextStyle(fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
             Container(
               padding: const EdgeInsets.all(12),
@@ -129,14 +194,17 @@ class _AIHomeScreenState extends ConsumerState<AIHomeScreen> {
               ),
             ),
             const SizedBox(height: 16),
-            ElevatedButton(
-              onPressed: () async {
-                await ref.read(erpServiceProvider).sendAction(_generatedJson!);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text("Enviado al ERP con éxito")),
-                );
-              },
-              child: const Text("Enviar al ERP"),
+            ElevatedButton.icon(
+              onPressed: _isSendingToERP || _generatedJson!['route'] == 'unknown' ? null : _enviarAccionAlERP,
+              icon: _isSendingToERP 
+                  ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                  : const Icon(Icons.cloud_upload),
+              label: Text(_isSendingToERP ? "Sincronizando..." : "Confirmar y Guardar en ERP"),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.blueAccent,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 14),
+              ),
             )
           ],
         ],

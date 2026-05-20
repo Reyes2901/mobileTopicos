@@ -5,20 +5,20 @@ import { clientesApi, type Cliente } from '../services/erpApi';
 
 // ─── Mock fallback ────────────────────────────────────────────────────────────
 const MOCK_CLIENTES: Cliente[] = [
-  { id: 1, nombre: 'Juan Pérez',     email: 'juan@empresa.com',   telefono: '0414-1234567', direccion: 'Caracas, VE',   created_at: '2026-05-01T00:00:00' },
-  { id: 2, nombre: 'María González', email: 'maria@corp.com',      telefono: '0424-9876543', direccion: 'Maracaibo, VE', created_at: '2026-05-02T00:00:00' },
-  { id: 3, nombre: 'Carlos R.',      email: 'carlos@biz.net',      telefono: '0412-5556667', direccion: 'Valencia, VE',  created_at: '2026-05-03T00:00:00' },
-  { id: 4, nombre: 'Ana Martínez',   email: 'ana@demo.org',        telefono: '0416-1122334', direccion: 'Barquisimeto',  created_at: '2026-05-04T00:00:00' },
-  { id: 5, nombre: 'Pedro Sánchez',  email: 'pedro@sample.io',     telefono: '0426-9998887', direccion: 'Mérida, VE',    created_at: '2026-05-05T00:00:00' },
+  { id: 1, nombre: 'Juan Pérez', email: 'juan@empresa.com', telefono: '0414-1234567', direccion: 'Caracas, VE', created_at: '2026-05-01T00:00:00' },
+  { id: 2, nombre: 'María González', email: 'maria@corp.com', telefono: '0424-9876543', direccion: 'Maracaibo, VE', created_at: '2026-05-02T00:00:00' },
+  { id: 3, nombre: 'Carlos R.', email: 'carlos@biz.net', telefono: '0412-5556667', direccion: 'Valencia, VE', created_at: '2026-05-03T00:00:00' },
+  { id: 4, nombre: 'Ana Martínez', email: 'ana@demo.org', telefono: '0416-1122334', direccion: 'Barquisimeto', created_at: '2026-05-04T00:00:00' },
+  { id: 5, nombre: 'Pedro Sánchez', email: 'pedro@sample.io', telefono: '0426-9998887', direccion: 'Mérida, VE', created_at: '2026-05-05T00:00:00' },
 ];
 
 export function Customers() {
   const navigate = useNavigate();
   const [customers, setCustomers] = useState<Cliente[]>([]);
-  const [loading, setLoading]     = useState(true);
-  const [error, setError]         = useState<string | null>(null);
-  const [search, setSearch]       = useState('');
-  const [useMock, setUseMock]     = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const [useMock, setUseMock] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);

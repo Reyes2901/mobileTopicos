@@ -9,7 +9,8 @@
  */
 
 // ─── Config ────────────────────────────────────────────────────────────────────
-export const LLAMA_BASE = 'http://localhost:8080';
+export const LLAMA_BASE = 'http://127.0.0.1:9999';
+//'http://localhost:8080';
 
 // ─── System prompt (hard constraint → JSON-only) ──────────────────────────────
 const SYSTEM_PROMPT = `Eres el motor de NLP del sistema ERP "Aura". Tu ÚNICA tarea es convertir

@@ -1,24 +1,34 @@
-root ::= object
-object ::= "{" space items "}" space
-items ::= item ("," space item)*
-item ::= route | name | quantity | price | customer | product | supplier
+root ::= "{" space "\"" "route" "\"" space ":" space route_type "," space payload "}"
 
-route ::= "\"route\"" space ":" space "\"" (
-    "create_customer" | 
-    "add_product" | 
-    "create_purchase" | 
-    "create_sale" | 
-    "update_inventory" | 
-    "register_supplier"
-) "\""
+route_type ::= 
+    "\"add_product\"" | 
+    "\"create_customer\"" | 
+    "\"create_sale\"" | 
+    "\"create_purchase\""
 
-name ::= "\"name\"" space ":" space "\"" [^\"]* "\""
-customer ::= "\"customer\"" space ":" space "\"" [^\"]* "\""
-product ::= "\"product\"" space ":" space "\"" [^\"]* "\""
-supplier ::= "\"supplier\"" space ":" space "\"" [^\"]* "\""
+payload ::= customer_payload | product_payload | sale_payload | purchase_payload
 
-quantity ::= "\"quantity\"" space ":" space number
-price ::= "\"price\"" space ":" space number
+# Estructura para Clientes
+customer_payload ::= 
+    "\"nombre\"" space ":" space string "," space 
+    "\"email\"" space ":" space string
 
+# Estructura para Productos
+product_payload ::= 
+    "\"nombre\"" space ":" space string "," space 
+    "\"precio\"" space ":" space number "," space 
+    "\"stock\"" space ":" space number
+
+# Estructura para Ventas/Compras (Simplificada para velocidad)
+sale_payload ::= 
+    "\"cliente_id\"" space ":" space number "," space 
+    "\"monto\"" space ":" space number
+
+purchase_payload ::= 
+    "\"proveedor\"" space ":" space string "," space 
+    "\"monto\"" space ":" space number
+
+# Definiciones básicas
+string ::= "\"" [^\"]* "\""
 number ::= [0-9]+ ("." [0-9]+)?
-space ::= " "*
+space ::= " "* | "\n" space
