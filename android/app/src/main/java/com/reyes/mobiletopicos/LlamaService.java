@@ -9,39 +9,35 @@ import android.content.Intent;
 import android.os.Build;
 import android.os.IBinder;
 import android.util.Log;
+
 import androidx.core.app.NotificationCompat;
-import org.json.JSONObject;
-import java.io.*;
-import java.net.ServerSocket;
-import java.net.Socket;
-import java.nio.charset.StandardCharsets;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.InputStreamReader;
 
 public class LlamaService extends Service {
     private static final String TAG = "LlamaService";
-    private static final int PORT = 9999;
     private static final String CHANNEL_ID = "llama_service_channel";
     private static final int NOTIFICATION_ID = 1001;
 
-    private ServerSocket serverSocket;
-    private ExecutorService threadPool;
-    private volatile boolean isRunning = true;
+    private Process serverProcess;
+    private Thread watchdogThread;
 
     @Override
     public void onCreate() {
         super.onCreate();
         createNotificationChannel();
 
-        // Notificación foreground
+        // 1. Mostrar la notificación fija obligatoria para Foreground Service
         Intent notificationIntent = new Intent(this, MainActivity.class);
         PendingIntent pendingIntent = PendingIntent.getActivity(
                 this, 0, notificationIntent,
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
 
         Notification notification = new NotificationCompat.Builder(this, CHANNEL_ID)
-                .setContentTitle("Aura AI - QWEN 2.5")
-                .setContentText("Modelo QWEN 2.5 1.5B listo en puerto " + PORT)
+                .setContentTitle("Aura AI - Servidor QWEN")
+                .setContentText("Cargando el motor nativo de llama.cpp...")
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
                 .setContentIntent(pendingIntent)
                 .setOngoing(true)
@@ -50,203 +46,79 @@ public class LlamaService extends Service {
 
         startForeground(NOTIFICATION_ID, notification);
 
-        // Iniciar servidor HTTP en thread separado
-        threadPool = Executors.newFixedThreadPool(4);
-        threadPool.execute(this::startServer);
-    }
+        // 2. Levantar el ejecutable real 'llama-server' camuflado en la carpeta nativa
+        // Reemplaza TODO tu bloque try-catch dentro de onCreate() por este:
+        File nativeLibDir = new File(getApplicationInfo().nativeLibraryDir);
+        File sourceBin = new File(nativeLibDir, "libllama_server.so");
 
-    private void startServer() {
         try {
-            serverSocket = new ServerSocket(PORT);
-            Log.i(TAG, "✅ Servidor iniciado en http://127.0.0.1:" + PORT);
+            File destBin = new File(getFilesDir(), "llama-server-bin");
+            java.io.InputStream in = getAssets().open("libllama_server.so");
+            java.io.FileOutputStream out = new java.io.FileOutputStream(destBin);
+            byte[] buffer = new byte[8192];
+            int length;
+            while ((length = in.read(buffer)) > 0)
+                out.write(buffer, 0, length);
+            in.close();
+            out.close();
+            // Asegurar permisos
+            destBin.setExecutable(true);
+            String serverBinPath = destBin.getAbsolutePath();
+            String modeloPath = "/storage/emulated/0/qwen2.5-1.5b-instruct-q4_k_m.gguf";
 
-            while (isRunning) {
-                Socket client = serverSocket.accept();
-                threadPool.execute(() -> handleClient(client));
-            }
-        } catch (IOException e) {
-            if (isRunning) {
-                Log.e(TAG, "Error en servidor", e);
-            }
-        }
-    }
+            Log.i(TAG, "🚀 Ejecutando desde ruta privada: " + serverBinPath);
 
-    private void handleClient(Socket client) {
-        try (
-                BufferedReader reader = new BufferedReader(
-                        new InputStreamReader(client.getInputStream()));
-                PrintWriter writer = new PrintWriter(
-                        new OutputStreamWriter(client.getOutputStream(), StandardCharsets.UTF_8), true)) {
-            // Leer primera línea (request line)
-            String requestLine = reader.readLine();
-            if (requestLine == null)
-                return;
+            ProcessBuilder pb = new ProcessBuilder(
+                    serverBinPath,
+                    "-m", modeloPath,
+                    "--port", "9999",
+                    "--host", "0.0.0.0",
+                    "--ctx-size", "2048",
+                    "--threads", "4");
 
-            String[] parts = requestLine.split(" ");
-            String method = parts[0];
-            String path = parts[1];
-
-            Log.d(TAG, "Request: " + method + " " + path);
-
-            // Leer headers
-            String header;
-            int contentLength = 0;
-            while ((header = reader.readLine()) != null && !header.isEmpty()) {
-                if (header.toLowerCase().startsWith("content-length:")) {
-                    contentLength = Integer.parseInt(header.substring(15).trim());
-                }
-            }
-
-            // ── Rutas ──────────────────────────────────────────────────
-            if (path.equals("/health")) {
-                sendResponse(writer, 200, "OK");
-
-            } else if (path.equals("/completion") && method.equals("POST")) {
-                handleCompletion(reader, writer, contentLength);
-
-            } else if (path.equals("/completion") && method.equals("OPTIONS")) {
-                sendResponse(writer, 200, "");
-
-            } else {
-                sendResponse(writer, 404, "Not Found");
-            }
-
-        } catch (Exception e) {
-            Log.e(TAG, "Error manejando cliente", e);
-        } finally {
-            try {
-                client.close();
-            } catch (IOException ignored) {
-            }
-        }
-    }
-
-    private void handleCompletion(BufferedReader reader, PrintWriter writer, int contentLength) {
-        try {
-            // Leer body
-            char[] body = new char[contentLength];
-            int read = reader.read(body, 0, contentLength);
-            String bodyStr = new String(body, 0, read);
-
-            JSONObject input = new JSONObject(bodyStr);
-            String prompt = input.getString("prompt");
-            String grammar = input.optString("grammar", null);
-
-            Log.i(TAG, "🧠 Inferencia: " + prompt.substring(0, Math.min(50, prompt.length())) + "...");
-
-            // ── EJECUTAR QWEN 2.5 ────────────────────────────────────
-            String modeloPath = getFilesDir().getAbsolutePath() + "/qwen2.5-1.5b-instruct-q4_k_m.gguf"; // Obtener
-                                                                                                        // directorio de
-                                                                                                        // librerías
-                                                                                                        // nativas
-                                                                                                        // (CORREGIDO)
-            String nativeLibPath = getApplicationInfo().nativeLibraryDir;
-
-            // Construir comando
-            ProcessBuilder pb = new ProcessBuilder();
-
-            if (grammar != null && !grammar.isEmpty()) {
-                // Guardar grammar temporal
-                File grammarFile = new File(getCacheDir(), "temp_grammar.gbnf");
-                try (FileWriter fw = new FileWriter(grammarFile)) {
-                    fw.write(grammar);
-                }
-
-                pb.command(
-                        nativeLibPath + "/libllama.so",
-                        "-m", modeloPath,
-                        "-p", prompt,
-                        "--temp", "0.1",
-                        "--top-p", "0.9",
-                        "-n", "256",
-                        "--grammar-file", grammarFile.getAbsolutePath(),
-                        "--no-display-prompt");
-            } else {
-                pb.command(
-                        nativeLibPath + "/libllama.so",
-                        "-m", modeloPath,
-                        "-p", prompt,
-                        "--temp", "0.1",
-                        "--top-p", "0.9",
-                        "-n", "256",
-                        "--no-display-prompt");
-            }
-
-            pb.directory(getCacheDir());
             pb.redirectErrorStream(true);
+            pb.environment().put("LD_LIBRARY_PATH", getApplicationInfo().nativeLibraryDir);
+            pb.directory(getCacheDir());
 
-            Process process = pb.start();
+            serverProcess = pb.start();
+            Log.i(TAG, "🔥 ¡MOTOR REAL LLAMA-SERVER CORRIENDO EN EL PUERTO 9999!");
 
-            // Leer salida
-            BufferedReader procReader = new BufferedReader(
-                    new InputStreamReader(process.getInputStream()));
-            StringBuilder output = new StringBuilder();
-            String line;
-            long start = System.currentTimeMillis();
-
-            while ((line = procReader.readLine()) != null) {
-                output.append(line).append("\n");
-                if (System.currentTimeMillis() - start > 30000) {
-                    process.destroyForcibly();
-                    break;
+            // Watchdog
+            watchdogThread = new Thread(() -> {
+                try (BufferedReader reader = new BufferedReader(
+                        new InputStreamReader(serverProcess.getInputStream()))) {
+                    String line;
+                    while ((line = reader.readLine()) != null) {
+                        Log.d(TAG, "[llama-server] " + line);
+                    }
+                } catch (Exception e) {
+                    Log.w(TAG, "⚠️ Watchdog: error leyendo output", e);
                 }
-            }
-
-            process.waitFor();
-
-            // Limpiar output
-            String cleanOutput = output.toString();
-            if (cleanOutput.startsWith(prompt)) {
-                cleanOutput = cleanOutput.substring(prompt.length()).trim();
-            }
-
-            Log.i(TAG, "✅ Inferencia completada (" + (System.currentTimeMillis() - start) + "ms)");
-
-            // Responder JSON
-            JSONObject response = new JSONObject();
-            response.put("content", cleanOutput);
-            response.put("stop_reason", "end");
-
-            sendJsonResponse(writer, 200, response.toString());
+            });
+            watchdogThread.setDaemon(true);
+            watchdogThread.start();
 
         } catch (Exception e) {
-            Log.e(TAG, "Error en inferencia", e);
-            try {
-                JSONObject error = new JSONObject();
-                error.put("content", "");
-                error.put("error", e.getMessage());
-                sendJsonResponse(writer, 500, error.toString());
-            } catch (Exception ex) {
-                sendResponse(writer, 500, "Internal Server Error");
-            }
+            Log.e(TAG, "❌ Error fatal: " + e.getMessage(), e);
         }
     }
 
-    private void sendResponse(PrintWriter writer, int statusCode, String body) {
-        writer.print("HTTP/1.1 " + statusCode + " OK\r\n");
-        writer.print("Access-Control-Allow-Origin: *\r\n");
-        writer.print("Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n");
-        writer.print("Access-Control-Allow-Headers: Content-Type\r\n");
-        writer.print("Content-Type: text/plain\r\n");
-        writer.print("Content-Length: " + body.getBytes(StandardCharsets.UTF_8).length + "\r\n");
-        writer.print("Connection: close\r\n");
-        writer.print("\r\n");
-        writer.print(body);
-        writer.flush();
+    @Override
+    public void onDestroy() {
+        // Matar el servidor nativo limpiamente
+        if (serverProcess != null) {
+            serverProcess.destroy();
+            Log.i(TAG, "💀 Motor nativo apagado de la memoria");
+        }
+        if (watchdogThread != null) {
+            watchdogThread.interrupt();
+        }
+        super.onDestroy();
     }
 
-    private void sendJsonResponse(PrintWriter writer, int statusCode, String json) {
-        byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
-        writer.print("HTTP/1.1 " + statusCode + " OK\r\n");
-        writer.print("Access-Control-Allow-Origin: *\r\n");
-        writer.print("Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n");
-        writer.print("Access-Control-Allow-Headers: Content-Type\r\n");
-        writer.print("Content-Type: application/json\r\n");
-        writer.print("Content-Length: " + bytes.length + "\r\n");
-        writer.print("Connection: close\r\n");
-        writer.print("\r\n");
-        writer.print(json);
-        writer.flush();
+    @Override
+    public IBinder onBind(Intent intent) {
+        return null;
     }
 
     private void createNotificationChannel() {
@@ -255,32 +127,11 @@ public class LlamaService extends Service {
                     CHANNEL_ID,
                     "Aura AI Service",
                     NotificationManager.IMPORTANCE_LOW);
-            channel.setDescription("Servicio de inferencia QWEN 2.5");
+            channel.setDescription("Canal del motor real de inferencia con soporte GBNF");
             NotificationManager manager = getSystemService(NotificationManager.class);
             if (manager != null) {
                 manager.createNotificationChannel(channel);
             }
         }
-    }
-
-    @Override
-    public void onDestroy() {
-        isRunning = false;
-        if (serverSocket != null) {
-            try {
-                serverSocket.close();
-            } catch (IOException ignored) {
-            }
-        }
-        if (threadPool != null) {
-            threadPool.shutdown();
-        }
-        super.onDestroy();
-        Log.i(TAG, "Servidor detenido");
-    }
-
-    @Override
-    public IBinder onBind(Intent intent) {
-        return null;
     }
 }

@@ -114,5 +114,5 @@ class ERPService {
 // --- PROVEEDOR RIVERPOD ---
 final erpServiceProvider = Provider((ref) {
   // Ajustado a la IP de red local que usa tu backend y agregando el prefijo /api
-  return ERPService("http://192.168.0.9:8000/api"); 
+  return ERPService("https://0yu1n0i0hj.execute-api.us-east-1.amazonaws.com/api"); 
 });

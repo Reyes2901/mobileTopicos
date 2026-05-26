@@ -8,7 +8,7 @@ import { cn } from '../lib/utils';
 import { useNavigate } from 'react-router-dom';
 import { dispatchAiCommand, type APIResponse } from '../services/erpApi';
 import {
-  llamaInfer, llamaHealthCheck, LlamaError, LLAMA_BASE,
+  llamaInfer, llamaHealthCheck, LLAMA_BASE,
 } from '../services/llamaCppService';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -63,7 +63,11 @@ export function AIScreen() {
   const [input, setInput] = useState('');
   const [isThinking, setIsThinking] = useState(false);
   const [isSending, setIsSending] = useState(false);
-  const [result, setResult] = useState<Record<string, any> | null>(null);
+  //Persistencia del ultimo resultado
+  const [result, setResult] = useState<Record<string, any> | null>(() => {
+    const saved = localStorage.getItem('ai_last_result');
+    return saved ? JSON.parse(saved) : null;
+  });
   const [rawLlmText, setRawLlmText] = useState<string | null>(null);  // texto crudo del LLM
   const [isListening, setIsListening] = useState(false);
   const [log, setLog] = useState<LogEntry | null>(null);
@@ -83,19 +87,49 @@ export function AIScreen() {
     { id: 2, text: 'Nuevo cliente María González', result: { route: 'create_customer', nombre: 'María González' }, date: 'Hace 10 min' },
   ]);
 
+  // Hook para guardar el resultado en localStorage
+  useEffect(() => {
+    if (result) {
+      localStorage.setItem('ai_last_result', JSON.stringify(result));
+    } else {
+      localStorage.removeItem('ai_last_result');
+    }
+  }, [result]);
+
+  const copyToClipboard = async () => {
+    if (!result) return;
+    const text = JSON.stringify(result, null, 2);
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const textArea = document.createElement('textarea');
+        textArea.value = text;
+        document.body.appendChild(textArea);
+        textArea.select();
+        document.execCommand('copy');
+        document.body.removeChild(textArea);
+      }
+      alert('JSON copiado al portapapeles');
+    } catch (err) {
+      console.error('Error al copiar:', err);
+      alert('Error al copiar el resultado');
+    }
+  };
+
   // ── Inicialización: health check + grammar ────────────────────────────────
   useEffect(() => {
-    // Check llama.cpp
+    // Check inicial a la infraestructura nativa
     llamaHealthCheck().then(ok => {
       setLlamaOnline(ok);
       if (!ok) console.warn('[AIScreen] llama-server offline → se usará fallback regex');
     });
 
-    // Cargar grammar GBNF (silencioso si falla)
+    // Cargar grammar GBNF local para inyección en el motor real
     fetch('/erp_grammar.gbnf')
       .then(r => r.ok ? r.text() : Promise.reject())
       .then(g => { grammarRef.current = g; console.info('[AIScreen] Grammar GBNF cargada'); })
-      .catch(() => { /* grammar opcional */ });
+      .catch(() => { console.warn('[AIScreen] No se pudo mapear la gramática GBNF externa'); });
 
     return () => { abortRef.current?.abort(); };
   }, []);
@@ -104,7 +138,6 @@ export function AIScreen() {
   const handleSend = async () => {
     if (!input.trim() || isThinking) return;
 
-    // Cancelar inferencia anterior si sigue corriendo
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -121,25 +154,40 @@ export function AIScreen() {
     let aiResult: Record<string, any>;
 
     if (llamaOnline) {
-      // ── Ruta real: llama.cpp inference ──────────────────────────────────
       try {
-        setThinkingMsg('Enviando prompt a Gemma-2B...');
-        aiResult = await llamaInfer(userText, grammarRef.current, controller.signal);
-        setRawLlmText(JSON.stringify(aiResult, null, 2));  // ya parseado
+        setThinkingMsg('Invocando inferencia en QWEN 2.5 local...');
+
+        // 1. Invocar el puente del servicio de C++ pasándole el prompt formateado y la gramática
+        const responseData = await llamaInfer(userText, grammarRef.current, controller.signal);
+
+        // Guardar la respuesta cruda en texto para el panel de logs de depuración
+        setRawLlmText(JSON.stringify(responseData, null, 2));
+
+        // 2. Extraer el contenido textual estructurado por la gramática
+        if (responseData && responseData.content) {
+          try {
+            // El motor forzado por GBNF retorna el JSON válido en formato String dentro de 'content'
+            aiResult = JSON.parse(responseData.content.trim());
+          } catch (jsonErr) {
+            console.error('[AIScreen] Falló el parseo del contenido estructurado de la IA:', jsonErr);
+            aiResult = responseData; // Fallback al objeto base si ya venía parseado por el puente
+          }
+        } else {
+          aiResult = responseData;
+        }
+
       } catch (err: any) {
         if (err?.name === 'AbortError') { setIsThinking(false); return; }
 
-        // Servidor caído durante la inferencia → fallback
         console.error('[llama.cpp]', err);
         setLlamaOnline(false);
         setUsedFallback(true);
-        setThinkingMsg('llama.cpp no respondió → usando fallback...');
+        setThinkingMsg('Motor nativo no respondió → Ejecutando pipeline de contingencia...');
         await new Promise(r => setTimeout(r, 600));
         aiResult = fallbackParse(userText);
       }
     } else {
-      // ── Ruta fallback: regex local ────────────────────────────────────────
-      setThinkingMsg('Modo fallback (llama.cpp offline)...');
+      setThinkingMsg('Modo contingencia (Motor local fuera de línea)...');
       await new Promise(r => setTimeout(r, 800));
       aiResult = fallbackParse(userText);
       setUsedFallback(true);
@@ -172,10 +220,9 @@ export function AIScreen() {
 
       if (response.success) {
         setSendResult({ ok: true, msg: response.message });
-        // Limpiar resultado tras éxito (feedback visual antes de limpiar)
         setTimeout(() => { setResult(null); setRawLlmText(null); }, 2000);
       } else {
-        setSendResult({ ok: false, msg: response.message ?? 'Error desconocido' });
+        setSendResult({ ok: false, msg: response.message ?? 'Error devuelto por el servidor ERP' });
       }
     } catch (err: any) {
       const entry: LogEntry = {
@@ -196,24 +243,23 @@ export function AIScreen() {
 
   // ── Speech recognition ────────────────────────────────────────────────────
   const handleSpeech = () => {
-    const SR = (window as any).SpeechRecognition ?? (window as any).webkitSpeechRecognition;
-    if (!SR) { alert('Tu navegador no soporta reconocimiento de voz'); return; }
-    const rec = new SR();
-    rec.lang = 'es-ES';
-    rec.onstart = () => setIsListening(true);
-    rec.onresult = (e: any) => { setInput(e.results[0][0].transcript); setIsListening(false); };
-    rec.onerror = () => { setIsListening(false); alert('Error al escuchar'); };
-    rec.start();
-  };
-
-  const copyToClipboard = () => {
-    if (result) navigator.clipboard.writeText(JSON.stringify(result, null, 2));
+    const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SR) { alert('El WebView del dispositivo no soporta reconocimiento de voz nativo por Web API.'); return; }
+    const recognition = new SR();
+    recognition.lang = 'es-ES';
+    recognition.onstart = () => setIsListening(true);
+    recognition.onresult = (e: any) => {
+      const transcript = e.results[0][0].transcript;
+      setInput(transcript);
+      setIsListening(false);
+    };
+    recognition.onerror = () => { setIsListening(false); alert('Error al capturar el flujo de audio'); };
+    recognition.start();
   };
 
   const llamaStatusColor = llamaOnline === null ? 'bg-slate-400 animate-pulse' : llamaOnline ? 'bg-emerald-500' : 'bg-red-500';
-  const llamaStatusLabel = llamaOnline === null ? 'Verificando...' : llamaOnline ? 'llama-server online' : 'llama-server offline';
+  const llamaStatusLabel = llamaOnline === null ? 'Escaneando...' : llamaOnline ? 'Motor Real Activo' : 'Motor Inactivo (Fallback)';
 
-  // ═══════════════════════════════════════════════════════════════════════════
   return (
     <div className="flex flex-col h-full bg-slate-50">
 
@@ -222,10 +268,9 @@ export function AIScreen() {
         <div className="flex justify-between items-start">
           <div>
             <h1 className="text-2xl font-bold text-slate-900">Aura AI</h1>
-            <p className="text-sm text-slate-500 mt-0.5">ERP con inferencia local</p>
+            <p className="text-sm text-slate-500 mt-0.5">ERP con inferencia local estructurada</p>
           </div>
 
-          {/* llama.cpp status pill — click para re-check */}
           <button
             onClick={() => llamaHealthCheck().then(setLlamaOnline)}
             className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 rounded-full transition-colors"
@@ -238,12 +283,11 @@ export function AIScreen() {
           </button>
         </div>
 
-        {/* Endpoint info strip */}
         <div className="mt-3 flex items-center gap-2 text-[10px] font-mono text-slate-400 bg-slate-50 px-3 py-1.5 rounded-xl border border-slate-100">
           <Terminal size={10} className="shrink-0" />
           <span className="truncate">{LLAMA_BASE}/completion</span>
           {usedFallback && (
-            <span className="ml-auto shrink-0 text-amber-500 font-semibold">fallback</span>
+            <span className="ml-auto shrink-0 text-amber-500 font-semibold">RegEx Fallback</span>
           )}
         </div>
       </header>
@@ -258,9 +302,9 @@ export function AIScreen() {
             onChange={e => setInput(e.target.value)}
             onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSend(); } }}
             placeholder={
-              llamaOnline === null ? 'Verificando servidor...' :
-                llamaOnline ? "Ej: 'Agregar 50 Sprite 1.5L a 3.00' · 'Nuevo cliente María'" :
-                  "Modo fallback — Ej: 'Agregar 10 Coca Cola' · 'Venta cliente 1'"
+              llamaOnline === null ? 'Sincronizando con el servicio nativo...' :
+                llamaOnline ? "Ej: 'Vende 3 Coca Cola a Juan' o 'Registra al cliente Pedro Ramos'" :
+                  "Modo contingencia activo — Ej: 'Agregar 10 Coca Cola' o 'Venta cliente 1'"
             }
             disabled={isThinking}
             className={cn(
@@ -328,12 +372,11 @@ export function AIScreen() {
               initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }}
               className="bg-white border border-slate-200 rounded-2xl shadow-lg overflow-hidden"
             >
-              {/* Card header */}
               <div className="px-4 py-3 bg-slate-900 flex justify-between items-center">
                 <div className="flex items-center gap-2">
                   <Terminal size={14} className="text-blue-400" />
                   <span className="text-xs font-mono text-slate-400 uppercase tracking-widest">
-                    {usedFallback ? '⚠ fallback' : '✦ gemma-2b'} · route: {result.route}
+                    {usedFallback ? '⚠ Fallback' : '✦ QWEN 2.5 NATIVO'} · route: {result.route}
                   </span>
                 </div>
                 <div className="flex gap-1">
@@ -350,12 +393,10 @@ export function AIScreen() {
                 </div>
               </div>
 
-              {/* JSON output */}
               <pre className="px-5 py-4 bg-slate-950 font-mono text-xs text-green-400 overflow-x-auto whitespace-pre-wrap leading-relaxed max-h-56">
                 {JSON.stringify(result, null, 2)}
               </pre>
 
-              {/* Success / error banner */}
               <AnimatePresence>
                 {sendResult && (
                   <motion.div
@@ -371,10 +412,12 @@ export function AIScreen() {
                 )}
               </AnimatePresence>
 
-              {/* Actions */}
               <div className="p-3 border-t border-slate-800 flex gap-2">
                 <button
-                  onClick={() => navigate('/json-preview', { state: { json: result } })}
+                  onClick={() => {
+                    localStorage.setItem('ai_last_result', JSON.stringify(result));
+                    navigate('/json-preview', { state: { json: result } })
+                  }}
                   className="flex-1 py-3 bg-slate-800 text-slate-200 rounded-xl font-semibold hover:bg-slate-700 transition-all flex items-center justify-center gap-2 text-sm"
                 >
                   <Save size={15} /> Ver completo
@@ -386,8 +429,8 @@ export function AIScreen() {
                   className="flex-1 py-3 bg-blue-600 text-white rounded-xl font-semibold hover:bg-blue-700 disabled:opacity-50 transition-all text-sm flex items-center justify-center gap-2"
                 >
                   {isSending
-                    ? <><span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" /> Enviando...</>
-                    : 'Enviar al ERP'}
+                    ? <><span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" /> Sincronizando...</>
+                    : 'Ejecutar en ERP'}
                 </button>
               </div>
             </motion.div>
@@ -399,22 +442,26 @@ export function AIScreen() {
           {log && (
             <motion.div
               key="log"
-              initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0 }}
               className="bg-slate-900 rounded-2xl overflow-hidden border border-slate-700"
             >
+              {/* Cabecera del log (Este sí es un botón para colapsar/expandir) */}
               <button
                 onClick={() => setShowLog(s => !s)}
-                className="w-full flex items-center justify-between px-4 py-3 hover:bg-slate-800 transition-colors"
+                className="w-full flex items-center justify-between px-4 py-3 hover:bg-slate-800 transition-colors text-left"
               >
                 <div className="flex items-center gap-2">
                   <FileJson size={13} className={log.response.success ? 'text-emerald-400' : 'text-red-400'} />
                   <span className="text-xs font-mono uppercase tracking-widest text-slate-400">
-                    Log {log.ts} — {log.response.success ? '✓ éxito' : '✗ error'}
+                    Métricas de Inferencia {log.ts} — {log.response.success ? '✓ Ok' : '✗ Error'}
                   </span>
                 </div>
                 <ChevronDown size={13} className={`text-slate-500 transition-transform ${showLog ? 'rotate-180' : ''}`} />
               </button>
 
+              {/* Cuerpo del log condicional */}
               {showLog && (
                 <div className="px-4 pb-4 space-y-3">
 
@@ -422,7 +469,7 @@ export function AIScreen() {
                   {log.rawLlm && (
                     <div>
                       <p className="text-[10px] text-slate-500 uppercase tracking-wider mb-1">
-                        Gemma-2B raw output → {LLAMA_BASE}/completion
+                        Respuesta Completa API Llama-Server → {LLAMA_BASE}/completion
                       </p>
                       <pre className="text-xs font-mono text-cyan-400 bg-slate-950 p-3 rounded-xl border border-slate-800 overflow-x-auto whitespace-pre-wrap max-h-40">
                         {log.rawLlm}
@@ -432,7 +479,7 @@ export function AIScreen() {
 
                   {/* ── ERP Request ── */}
                   <div>
-                    <p className="text-[10px] text-slate-500 uppercase tracking-wider mb-1">ERP Request</p>
+                    <p className="text-[10px] text-slate-500 uppercase tracking-wider mb-1">Carga al Backend ERP</p>
                     <div className="flex gap-2 text-xs font-mono mb-1.5 flex-wrap items-center">
                       <span className="bg-blue-900 text-blue-300 px-2 py-0.5 rounded">{log.method}</span>
                       <span className="text-slate-300">http://localhost:8000/api{log.endpoint}</span>
@@ -444,31 +491,19 @@ export function AIScreen() {
 
                   {/* ── ERP Response ── */}
                   <div>
-                    <p className="text-[10px] text-slate-500 uppercase tracking-wider mb-1">ERP Response</p>
-                    <pre className={cn('text-xs font-mono p-3 rounded-xl border border-slate-800 overflow-x-auto whitespace-pre-wrap max-h-44 bg-slate-950',
-                      log.response.success ? 'text-emerald-400' : 'text-red-400'
-                    )}>
+                    <p className="text-[10px] text-slate-500 uppercase tracking-wider mb-1">Respuesta del Servidor Core</p>
+                    <pre className="text-xs font-mono bg-slate-950 p-3 rounded-xl border border-slate-800 overflow-x-auto whitespace-pre-wrap max-h-44 text-slate-300">
                       {JSON.stringify(log.response, null, 2)}
                     </pre>
                   </div>
-
-                  <button
-                    onClick={() => navigator.clipboard.writeText(
-                      JSON.stringify({ llm_raw: log.rawLlm, erp_request: log.payload, erp_response: log.response }, null, 2)
-                    )}
-                    className="text-xs text-slate-500 hover:text-slate-300 flex items-center gap-1 transition-colors"
-                  >
-                    <Copy size={10} /> Copiar log completo
-                  </button>
                 </div>
               )}
-            </motion.div>
+            </motion.div> // <-- Corregido aquí: Ahora cierra la tarjeta contenedora correctamente
           )}
         </AnimatePresence>
-
         {/* ── History ──────────────────────────────────────────────────────── */}
         <div className="space-y-2">
-          <h2 className="text-[10px] font-semibold text-slate-400 uppercase tracking-widest">Historial Reciente</h2>
+          <h2 className="text-[10px] font-semibold text-slate-400 uppercase tracking-widest">Historial de Comandos</h2>
           {history.map(item => (
             <button
               key={item.id}

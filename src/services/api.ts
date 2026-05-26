@@ -2,8 +2,8 @@ import axios from 'axios';
 
 // Configuración - CAMBIA ESTA IP por la de tu computadora
 // Ejecuta 'ipconfig' en PowerShell para encontrar tu IP local
-const API_BASE_URL = 'http://localhost:8000/api'; // Para desarrollo local
-// const API_BASE_URL = 'http://192.168.1.X:8000/api'; // Para conexión desde otro dispositivo
+const API_BASE_URL = 'https://0yu1n0i0hj.execute-api.us-east-1.amazonaws.com/api'; // Para desarrollo local
+//const API_BASE_URL = 'http://192.168.0.X:8000'; // Para conexión desde otro dispositivo
 
 const api = axios.create({
     baseURL: API_BASE_URL,

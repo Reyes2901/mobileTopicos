@@ -27,7 +27,7 @@ class SettingsScreen extends StatelessWidget {
           const TextField(
             decoration: InputDecoration(
               labelText: "ERP Python URL",
-              hintText: "http://192.168.1.10:8000/api",
+              hintText: "https://0yu1n0i0hj.execute-api.us-east-1.amazonaws.com/api",
             ),
           ),
           const SizedBox(height: 32),

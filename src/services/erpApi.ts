@@ -12,7 +12,8 @@
  */
 
 // ─── Config ──────────────────────────────────────────────────────────────────
-export const API_BASE = (import.meta as any).VITE_API_URL || 'http://192.168.0.9:8000/api';
+export const API_BASE = import.meta.env.VITE_API_URL || 'http://192.168.0.9:8000/api';
+//export const API_BASE = import.meta.env.VITE_API_URL || 'https://0yu1n0i0hj.execute-api.us-east-1.amazonaws.com/api';
 //(import.meta as any).env?.VITE_API_URL ?? 'http://localhost:8000/api';
 
 // ─── Generic APIResponse wrapper ─────────────────────────────────────────────

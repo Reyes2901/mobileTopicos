@@ -2,11 +2,11 @@
 
 ## Descripción General
 
-Este es un proyecto multiplataforma que combina:
-1. **flutter_erp**: Aplicación móvil Flutter con ERP e IA local integrada (Gemma-2B vía llama.cpp)
-2. **react-example** (`src/`): Aplicación web React (ERP) con AI Studio de Google Gemini, empaquetable como app móvil con **Capacitor**
+Este es un proyecto multiplataforma educativo enfocado en tópicos de desarrollo móvil y aplicaciones con IA. Combina dos vertientes:
 
-El proyecto es educativo, enfocado en tópicos de desarrollo móvil y aplicaciones con IA.
+1. **flutter_erp**: Aplicación móvil Flutter con ERP e IA local integrada (Gemma-2B vía llama.cpp).
+2. **react-example** (`src/`): Aplicación web React (ERP) con AI Studio de Google Gemini, empaquetable como app móvil con **Capacitor**.
+
 App ID en Capacitor: `com.reyes.mobiletopicos`
 
 ---
@@ -66,9 +66,26 @@ aura-erp-mobile-ai/
 
 ---
 
+## Reglas Críticas de Desarrollo
+
+> [!CAUTION]
+> Todo agente **DEBE** respetar estas reglas antes de generar o modificar código en este repositorio. Ignorarlas provocará errores de compilación o comportamiento inesperado.
+
+| # | Regla | Detalle |
+|---|---|---|
+| 1 | **Tailwind CSS v4** | Usamos la integración Vite (`@tailwindcss/vite`). **NO** busques ni crees un archivo `tailwind.config.js`; la configuración se realiza dentro de `index.css` y el plugin de Vite. |
+| 2 | **Alias `@/`** | El alias `@/` apunta a la **raíz del proyecto**, no a la carpeta `src/`. Ejemplo: `@/src/components/Layout` es correcto; `@/components/Layout` **NO** lo es. |
+| 3 | **Variables de Entorno** | `GEMINI_API_KEY` se expone al cliente vía `vite.config.ts` (`define: { ... process.env.GEMINI_API_KEY }`). Para desarrollo local se usa `.env.local`. En AI Studio, `GEMINI_API_KEY` y `APP_URL` se inyectan automáticamente desde los Secrets del panel. |
+| 4 | **HMR en AI Studio** | El Hot Module Replacement se desactiva automáticamente cuando `DISABLE_HMR=true`. No intentes forzar HMR en ese entorno. |
+| 5 | **Flutter SDK** | Se requiere versión **>= 3.0.0**. |
+| 6 | **App ID Capacitor** | El `appId` es `com.reyes.mobiletopicos`. No lo cambies sin coordinación. |
+
+---
+
 ## Stack Tecnológico
 
 ### React Web / Capacitor
+
 | Categoría | Librería | Versión |
 |---|---|---|
 | Framework | React | ^19.0.1 |
@@ -85,6 +102,7 @@ aura-erp-mobile-ai/
 | Mobile | Capacitor (core + android + cli) | ^8.3.4 |
 
 ### Flutter (Móvil)
+
 | Categoría | Paquete | Versión |
 |---|---|---|
 | Estado | flutter_riverpod + riverpod | ^2.4.9 |
@@ -187,12 +205,7 @@ npm run clean        # Limpiar dist/ y server.js
 
 ---
 
-## Notas de Desarrollo
+## Notas Adicionales
 
-- Tailwind CSS usa la integración Vite v4 (`@tailwindcss/vite`), sin archivo `tailwind.config.js`
-- El alias `@/` apunta a la raíz del proyecto (no a `src/`)
-- Gemini API Key se expone en cliente via `vite.config.ts` (`define: process.env.GEMINI_API_KEY`)
-- HMR se desactiva automáticamente en AI Studio mediante `DISABLE_HMR=true`
-- La app React está en AI Studio: https://ai.studio/apps/92a6133c-ff44-4c4d-a78e-882e63cbf3c1
-- Flutter SDK >= 3.0.0 requerido
-- Última actualización de dependencias: Mayo 2026
+- La app React está desplegada en AI Studio: https://ai.studio/apps/92a6133c-ff44-4c4d-a78e-882e63cbf3c1
+- Última actualización de dependencias: **Mayo 2026**

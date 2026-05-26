@@ -22,6 +22,12 @@ class _AIHomeScreenState extends ConsumerState<AIHomeScreen> {
   bool _isSendingToERP = false; 
   Map<String, dynamic>? _generatedJson;
 
+  late VoskFlutterPlugin _vosk;
+  Model? _model; 
+  Recognizer? _recognizer;
+  //Para persistencia de datos
+  static Map<String, dynamic>? _persistentJson;
+
   // Inicializar modelo local automáticamente desde OBB al entrar a la vista
   @override
   void initState() {
@@ -33,12 +39,49 @@ class _AIHomeScreenState extends ConsumerState<AIHomeScreen> {
       }
     });
   }
-
+  Future<void> _initVosk() async {
+    _vosk = voskFlutterPlugin.instance();
+    //debes tener el modelo en assets/models/vosk-model-small-es-0.42.zip
+    final modelPath = await _vosk.getAssetPath("assets/models/vosk-model-small-es-0.42.zip");
+    _model = await _vosk.createModel(modelP)
+    _recognizer = await _vosk.createRecognizer(model!, 16000, 1024, "es-ES");  
+  }
+  Future<void> _listen() async {
+    if(!_isListening){
+      setState(()=> _isListening = true);
+      //iniciar escucha real con Vosk
+      _vosk.startDefaultIntent(_recognizer!, (result){
+        setState(() {
+          _controller.text = result['text'];
+        });
+      });
+    }else{
+      await _vosk.stopDefaultIntent();
+      setState(()=> _isListening = false);
+    }  
+  }const copyToClipboard = async (text: string) => {
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+      alert("JSON copiado al portapapeles");
+    } else {
+      // Fallback para entornos donde navigator.clipboard falle
+      const textArea = document.createElement("textarea");
+      textArea.value = text;
+      document.body.appendChild(textArea);
+      textArea.select();
+      document.execCommand('copy');
+      document.body.removeChild(textArea);
+      alert("JSON copiado (fallback)");
+    }
+  } catch (err) {
+    console.error("Fallo al copiar:", err);
+  }
+};
   /// PASO 1: Inferencia local mediante la gramática GBNF (Generación de JSON)
   Future<void> _process() async {
     final text = _controller.text.trim();
     if (text.isEmpty) return;
-
     setState(() {
       _isProcessing = true;
       _generatedJson = null;
@@ -54,8 +97,10 @@ class _AIHomeScreenState extends ConsumerState<AIHomeScreen> {
       setState(() => _isProcessing = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text("Error de Inferencia IA: $e")),
-      );
+      ); 
     }
+    _persistentJson=result; //Guardado persistente
+    setState(()=>_generatedJson = result);
   }
 
   /// PASO 2: Confirmación manual del usuario. Resuelve nombres a IDs e impacta el ERP.
@@ -188,7 +233,16 @@ class _AIHomeScreenState extends ConsumerState<AIHomeScreen> {
                 color: Colors.black87,
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: Text(
+              child: Column(
+                children: [
+                  Align(
+                    alignment: alignment.topRight,
+                    child: IconButton(
+                      icon: const Icon(Icons.copy, color: Colors.white),
+                      onPressed: _copyJsonToClipboard,
+                    )
+              ),
+              Text(
                 const JsonEncoder.withIndent('  ').convert(_generatedJson),
                 style: const TextStyle(color: Colors.greenAccent, fontFamily: 'monospace'),
               ),
