@@ -1,0 +1,71 @@
+# ERP Grammar para forzar formato JSON exacto
+root ::= "{" ws route ws ":" ws data ws "}"
+
+route ::= 
+    "\"add_product\"" | 
+    "\"create_sale\"" | 
+    "\"create_customer\"" |
+    "\"add_stock\"" |
+    "\"update_product\"" |
+    "\"update_customer\"" |
+    "\"create_purchase\"" |
+    "\"rename_product\""
+
+# add_product
+add_product_data ::= "{" ws 
+    "\"name\"" ws ":" ws string ws "," ws 
+    "\"price\"" ws ":" ws number ws "," ws 
+    "\"stock\"" ws ":" ws number ws "," ws 
+    "\"category\"" ws ":" ws string 
+"}"
+
+# create_sale
+create_sale_data ::= "{" ws 
+    "\"customer_name\"" ws ":" ws string ws "," ws 
+    "\"products\"" ws ":" ws array 
+"}"
+
+# create_customer
+create_customer_data ::= "{" ws 
+    "\"name\"" ws ":" ws string 
+"}"
+
+# add_stock
+add_stock_data ::= "{" ws 
+    "\"name\"" ws ":" ws string ws "," ws 
+    "\"quantity\"" ws ":" ws number 
+"}"
+
+# update_product
+update_product_data ::= "{" ws 
+    "\"name\"" ws ":" ws string ws "," ws 
+    "\"price\"" ws ":" ws number 
+"}"
+
+# rename_product - NUEVO
+rename_product_data ::= "{" ws 
+    "\"old_name\"" ws ":" ws string ws "," ws 
+    "\"new_name\"" ws ":" ws string 
+"}"
+
+# update_customer
+update_customer_data ::= "{" ws 
+    "\"name\"" ws ":" ws string 
+"}"
+
+# create_purchase
+create_purchase_data ::= "{" ws 
+    "\"supplier\"" ws ":" ws string ws "," ws 
+    "\"products\"" ws ":" ws array 
+"}"
+
+array ::= "[" ws (product_item ("," ws product_item)*)? ws "]"
+
+product_item ::= "{" ws 
+    "\"name\"" ws ":" ws string ws "," ws 
+    "\"quantity\"" ws ":" ws number 
+"}"
+
+string ::= "\"" [^\"]* "\""
+number ::= [0-9]+ ("." [0-9]+)?
+ws ::= [ \t\n]*

@@ -22,6 +22,21 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
     }
+
+    // Evitar que Gradle ejecute strip sobre los .so (corrompe ejecutables nativos)
+    packagingOptions {
+        doNotStrip '**/*.so'
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
+    // Asegurar que assets/ se incluya en el APK
+    sourceSets {
+        main {
+            assets.srcDirs = ['src/main/assets']
+        }
+    }
 }
 
 repositories {

@@ -1,34 +1,63 @@
-root ::= "{" space "\"" "route" "\"" space ":" space route_type "," space payload "}"
+root ::= "{" ws route ws ":" ws data ws "}"
 
-route_type ::= 
+# Rutas permitidas
+route ::= 
     "\"add_product\"" | 
-    "\"create_customer\"" | 
     "\"create_sale\"" | 
+    "\"create_customer\"" |
+    "\"add_stock\"" |
+    "\"update_product\"" |
+    "\"update_customer\"" |
     "\"create_purchase\""
 
-payload ::= customer_payload | product_payload | sale_payload | purchase_payload
+# add_product
+add_product_data ::= "{" ws 
+    "\"name\"" ws ":" ws string ws "," ws 
+    "\"price\"" ws ":" ws number ws "," ws 
+    "\"stock\"" ws ":" ws number ws "," ws 
+    "\"category\"" ws ":" ws string 
+"}"
 
-# Estructura para Clientes
-customer_payload ::= 
-    "\"nombre\"" space ":" space string "," space 
-    "\"email\"" space ":" space string
+# create_sale
+create_sale_data ::= "{" ws 
+    "\"customer_name\"" ws ":" ws string ws "," ws 
+    "\"product_name\"" ws ":" ws string ws "," ws 
+    "\"quantity\"" ws ":" ws number 
+"}"
 
-# Estructura para Productos
-product_payload ::= 
-    "\"nombre\"" space ":" space string "," space 
-    "\"precio\"" space ":" space number "," space 
-    "\"stock\"" space ":" space number
+# create_customer
+create_customer_data ::= "{" ws 
+    "\"name\"" ws ":" ws string 
+"}"
 
-# Estructura para Ventas/Compras (Simplificada para velocidad)
-sale_payload ::= 
-    "\"cliente_id\"" space ":" space number "," space 
-    "\"monto\"" space ":" space number
+# add_stock
+add_stock_data ::= "{" ws 
+    "\"name\"" ws ":" ws string ws "," ws 
+    "\"quantity\"" ws ":" ws number 
+"}"
 
-purchase_payload ::= 
-    "\"proveedor\"" space ":" space string "," space 
-    "\"monto\"" space ":" space number
+# update_product
+update_product_data ::= "{" ws 
+    "\"name\"" ws ":" ws string ws "," ws 
+    "\"price\"" ws ":" ws number 
+"}"
 
-# Definiciones básicas
+# update_customer
+update_customer_data ::= "{" ws 
+    "\"name\"" ws ":" ws string 
+"}"
+
+# create_purchase
+create_purchase_data ::= "{" ws 
+    "\"supplier\"" ws ":" ws string ws "," ws 
+    "\"product_name\"" ws ":" ws string ws "," ws 
+    "\"quantity\"" ws ":" ws number ws "," ws 
+    "\"price\"" ws ":" ws number 
+"}"
+
+data ::= add_product_data | create_sale_data | create_customer_data | add_stock_data | update_product_data | update_customer_data | create_purchase_data
+
+# Tipos base
 string ::= "\"" [^\"]* "\""
 number ::= [0-9]+ ("." [0-9]+)?
-space ::= " "* | "\n" space
+ws ::= [ \t\n]*

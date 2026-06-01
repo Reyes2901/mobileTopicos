@@ -1,30 +1,71 @@
 # ERP Grammar para forzar formato JSON exacto
 root ::= "{" ws route ws ":" ws data ws "}"
 
-# Rutas permitidas (solo 3 como pide tu profesor)
-route ::= "\"add_product\"" | "\"create_customer\"" | "\"create_sale\""
+route ::= 
+    "\"add_product\"" | 
+    "\"create_sale\"" | 
+    "\"create_customer\"" |
+    "\"add_stock\"" |
+    "\"update_product\"" |
+    "\"update_customer\"" |
+    "\"create_purchase\"" |
+    "\"rename_product\""
 
-# Data para add_product: {"name": "string", "quantity": number}
+# add_product
 add_product_data ::= "{" ws 
     "\"name\"" ws ":" ws string ws "," ws 
-    "\"quantity\"" ws ":" ws number 
+    "\"price\"" ws ":" ws number ws "," ws 
+    "\"stock\"" ws ":" ws number ws "," ws 
+    "\"category\"" ws ":" ws string 
 "}"
 
-# Data para create_customer: {"name": "string"}
+# create_sale
+create_sale_data ::= "{" ws 
+    "\"customer_name\"" ws ":" ws string ws "," ws 
+    "\"products\"" ws ":" ws array 
+"}"
+
+# create_customer
 create_customer_data ::= "{" ws 
     "\"name\"" ws ":" ws string 
 "}"
 
-# Data para create_sale: {"product": "string", "quantity": number, "price": number}
-create_sale_data ::= "{" ws 
-    "\"product\"" ws ":" ws string ws "," ws 
-    "\"quantity\"" ws ":" ws number ws "," ws 
+# add_stock
+add_stock_data ::= "{" ws 
+    "\"name\"" ws ":" ws string ws "," ws 
+    "\"quantity\"" ws ":" ws number 
+"}"
+
+# update_product
+update_product_data ::= "{" ws 
+    "\"name\"" ws ":" ws string ws "," ws 
     "\"price\"" ws ":" ws number 
 "}"
 
-data ::= add_product_data | create_customer_data | create_sale_data
+# rename_product - NUEVO
+rename_product_data ::= "{" ws 
+    "\"old_name\"" ws ":" ws string ws "," ws 
+    "\"new_name\"" ws ":" ws string 
+"}"
 
-# Tipos base
+# update_customer
+update_customer_data ::= "{" ws 
+    "\"name\"" ws ":" ws string 
+"}"
+
+# create_purchase
+create_purchase_data ::= "{" ws 
+    "\"supplier\"" ws ":" ws string ws "," ws 
+    "\"products\"" ws ":" ws array 
+"}"
+
+array ::= "[" ws (product_item ("," ws product_item)*)? ws "]"
+
+product_item ::= "{" ws 
+    "\"name\"" ws ":" ws string ws "," ws 
+    "\"quantity\"" ws ":" ws number 
+"}"
+
 string ::= "\"" [^\"]* "\""
 number ::= [0-9]+ ("." [0-9]+)?
 ws ::= [ \t\n]*

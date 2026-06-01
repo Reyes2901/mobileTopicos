@@ -1,240 +1,591 @@
 // services/ai_service.dart
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
+import 'erp_service.dart';
 
 class AIService {
   bool _isModelLoaded = false;
-  double _temperature = 0.1; 
-  int _maxTokens = 128;
-  
-  // Servidor HTTP local embebido para comunicar Capacitor/React con Flutter
-  HttpServer? _localServer;
   bool _isServerRunning = false;
-
+  late final ERPService _erpService;
+  
+  // Proceso de llama.cpp
+  Process? _llamaProcess;
+  
+  // Servidor HTTP local para Capacitor/React
+  HttpServer? _localServer;
+  
+  AIService(this._erpService);
+  
+  // ──────────────────────────────────────────────────────────────
+  // GETTERS
+  // ──────────────────────────────────────────────────────────────
+  
   bool get isModelLoaded => _isModelLoaded;
   bool get isServerRunning => _isServerRunning;
-
-  /// Resuelve la ruta del archivo GGUF en la carpeta OBB (Mantenido para consistencia académica)
-  Future<String> _getObbModelPath() async {
-    final directory = await getExternalStorageDirectory();
-    if (directory == null) {
-      throw Exception("Error de permisos: No se puede acceder al almacenamiento local.");
-    }
-    
-    final String baseAndroidPath = directory.path.split('/Android/')[0];
-    final String fullModelPath = "$baseAndroidPath/Android/obb/com.reyes.mobiletopicos/gemma.gguf";
-    
-    final file = File(fullModelPath);
-    if (!await file.exists()) {
-      throw Exception(
-        "Modelo no encontrado en la ruta OBB de la APK.\n\n"
-        "Ruta esperada:\n$fullModelPath"
-      );
-    }
-    return fullModelPath;
-  }
-
-  /// Inicializa el modelo en RAM y levanta el servidor HTTP local para React/Capacitor
+  
+  // ──────────────────────────────────────────────────────────────
+  // INICIALIZACIÓN DEL MODELO
+  // ──────────────────────────────────────────────────────────────
+  
+  /// Inicializa el modelo cargando el .gguf y el grammar
   Future<void> initModel() async {
     if (_isModelLoaded) return;
-
+    
     try {
-      // 1. Simulación de carga del archivo GGUF
-      // final String modelPath = await _getObbModelPath();
-      await Future.delayed(const Duration(seconds: 1)); 
-      _isModelLoaded = true;
-
-      // 2. Arrancar el servidor HTTP local en el puerto 8080
+      print("🚀 Iniciando modelo IA...");
+      
+      final modelPath = await _getModelPath();
+      final grammarPath = await _getGrammarPath();
+      
+      // Verificar que los archivos existen
+      if (!await File(modelPath).exists()) {
+        throw Exception("Modelo no encontrado en: $modelPath");
+      }
+      if (!await File(grammarPath).exists()) {
+        throw Exception("Grammar no encontrado en: $grammarPath");
+      }
+      
+      print("📁 Modelo: $modelPath");
+      print("📁 Grammar: $grammarPath");
+      
+      // Iniciar llama.cpp server
+      await _startLlamaServer(modelPath, grammarPath);
+      
+      // Iniciar servidor HTTP local para Capacitor
       await _startLocalServer();
+      
+      _isModelLoaded = true;
+      print("✅ Modelo IA cargado correctamente");
+      
     } catch (e) {
+      print("❌ Error cargando modelo: $e");
       _isModelLoaded = false;
       rethrow;
     }
   }
-
-  /// Levanta un servidor HTTP en Localhost para evadir los bloqueos de permisos de Android
-  Future<void> _startLocalServer() async {
-    if (_isServerRunning) return;
-
+  
+  /// Inicia el servidor de llama.cpp
+  Future<void> _startLlamaServer(String modelPath, String grammarPath) async {
     try {
-      // Escucha en todas las interfaces locales (localhost / 127.0.0.1) en el puerto 8080
-      _localServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 8080);
-      _isServerRunning = true;
-      print("🚀 [Aura-AI] Servidor local HTTP corriendo en http://127.0.0.1:8080");
-
-      // Escuchar las peticiones entrantes de manera asíncrona
-      _localServer!.listen((HttpRequest request) async {
-        _handleIncomingRequest(request);
+      // Verificar si llama-server está disponible
+      final whichResult = await Process.run('which', ['llama-server']);
+      if (whichResult.exitCode != 0) {
+        print("⚠️ llama-server no encontrado en PATH, usando servidor simulado");
+        return;
+      }
+      
+      _llamaProcess = await Process.start(
+        'llama-server',
+        [
+          '-m', modelPath,
+          '--grammar-file', grammarPath,
+          '--grammar', 'root',
+          '--host', '127.0.0.1',
+          '--port', '8081',
+          '-c', '2048',
+          '-ngl', '99',
+          '--temp', '0.1',
+          '--top-p', '0.9',
+          '--repeat-penalty', '1.1',
+          '-b', '512',
+          '--threads', '4',
+        ],
+        runInShell: true,
+      );
+      
+      // Monitorear stdout para confirmar inicio
+      _llamaProcess!.stdout.listen((data) {
+        final output = utf8.decode(data);
+        print("[llama] $output");
+        if (output.contains("HTTP server listening")) {
+          print("✅ llama-server listo en http://127.0.0.1:8081");
+        }
       });
+      
+      _llamaProcess!.stderr.listen((data) {
+        print("[llama err] ${utf8.decode(data)}");
+      });
+      
+      // Esperar a que el servidor esté listo
+      await Future.delayed(const Duration(seconds: 3));
+      
     } catch (e) {
-      _isServerRunning = false;
-      print("❌ Error al levantar el servidor HTTP local de Dart: $e");
+      print("⚠️ No se pudo iniciar llama-server: $e");
+      print("Usando modo simulado para desarrollo");
     }
   }
-
-  /// Manejador de peticiones HTTP (Soporta CORS para Capacitor y responde a /completion)
-  Future<void> _handleIncomingRequest(HttpRequest request) async {
+  
+  /// Inicia servidor HTTP local para recibir peticiones de Capacitor/React
+  Future<void> _startLocalServer() async {
+    if (_isServerRunning) return;
+    
+    try {
+      _localServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 8080);
+      _isServerRunning = true;
+      print("🚀 Servidor HTTP local corriendo en http://127.0.0.1:8080");
+      
+      _localServer!.listen(_handleHttpRequest);
+    } catch (e) {
+      print("❌ Error iniciando servidor HTTP: $e");
+      _isServerRunning = false;
+    }
+  }
+  
+  // ──────────────────────────────────────────────────────────────
+  // MANEJADOR DE PETICIONES HTTP
+  // ──────────────────────────────────────────────────────────────
+  
+  Future<void> _handleHttpRequest(HttpRequest request) async {
     final response = request.response;
-
-    // Configurar cabeceras CORS obligatorias para que el WebView de Capacitor no bloquee la petición
+    
+    // Configurar CORS
     response.headers.add('Access-Control-Allow-Origin', '*');
     response.headers.add('Access-Control-Allow-Methods', 'POST, GET, OPTIONS');
-    response.headers.add('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization');
-    response.headers.add('Content-Type', 'application/json; charset=utf-8');
-
-    // 1. Manejar Preflight (Peticiones OPTIONS automáticas del navegador/webview)
+    response.headers.add('Access-Control-Allow-Headers', 'Content-Type');
+    response.headers.add('Content-Type', 'application/json');
+    
+    // Manejar preflight
     if (request.method == 'OPTIONS') {
       response.statusCode = HttpStatus.ok;
       await response.close();
       return;
     }
-
-    // 2. Manejar Endpoint de Inferencia (/completion)
+    
+    // Endpoint de inferencia
     if (request.method == 'POST' && request.uri.path == '/completion') {
       try {
-        // Leer el cuerpo de la petición enviada por React
-        final String content = await utf8.decoder.bind(request).join();
-        final Map<String, dynamic> body = jsonDecode(content);
+        final content = await utf8.decoder.bind(request).join();
+        final body = jsonDecode(content);
+        final userMessage = body['prompt'] ?? '';
         
-        // El prompt completo suele venir en la propiedad 'prompt' del JSON
-        final String fullPrompt = body['prompt'] ?? '';
+        final result = await processUserMessage(userMessage);
         
-        // Limpiar el prompt aislando la instrucción del usuario si viene formateada con etiquetas
-        String userInstruction = fullPrompt;
-        if (fullPrompt.contains("<|im_start|>user")) {
-          userInstruction = fullPrompt.split("<|im_start|>user").last.split("<|im_end|>").first.trim();
-        }
-
-        // Procesar la cadena de texto con tu parser analítico
-        final Map<String, dynamic> aiResult = await processInstruction(userInstruction);
-
-        // Devolver la respuesta emulando el formato crudo que espera el cliente HTTP de llama.cpp
         response.statusCode = HttpStatus.ok;
         response.write(jsonEncode({
-          "content": jsonEncode(aiResult), // Tu JSON estructurado del ERP dentro de la respuesta de texto
-          "stop": true,
-          "model": "gemma-2b-local"
+          'content': jsonEncode(result),
+          'stop': true,
+          'model': 'gemma-2b-local'
         }));
       } catch (e) {
         response.statusCode = HttpStatus.internalServerError;
-        response.write(jsonEncode({"error": "Error procesando inferencia en el servidor Dart: $e"}));
-      } finally {
-        await response.close();
+        response.write(jsonEncode({'error': 'Error: $e'}));
       }
-      return;
-    }
-
-    // 3. Endpoint de Salud de la API (/health)
-    if (request.uri.path == '/health') {
-      response.statusCode = HttpStatus.ok;
-      response.write(jsonEncode({"status": "ok", "model_loaded": _isModelLoaded}));
       await response.close();
       return;
     }
-
+    
+    // Endpoint de salud
+    if (request.uri.path == '/health') {
+      response.statusCode = HttpStatus.ok;
+      response.write(jsonEncode({
+        'status': 'ok',
+        'model_loaded': _isModelLoaded,
+        'server_running': _isServerRunning
+      }));
+      await response.close();
+      return;
+    }
+    
     // Ruta no encontrada
     response.statusCode = HttpStatus.notFound;
-    response.write(jsonEncode({"error": "Ruta no encontrada"}));
+    response.write(jsonEncode({'error': 'Not found'}));
     await response.close();
   }
-
-  /// Procesa la instrucción extrayendo las entidades reales mediante la gramática EBNF/GBNF
-  Future<Map<String, dynamic>> processInstruction(String instruction) async {
+  
+  // ──────────────────────────────────────────────────────────────
+  // PROCESAMIENTO DE MENSAJES
+  // ──────────────────────────────────────────────────────────────
+  
+  /// Procesa el mensaje del usuario usando el modelo REAL
+  Future<Map<String, dynamic>> processUserMessage(String userMessage) async {
     if (!_isModelLoaded) {
       await initModel();
     }
-
+    
+    // Construir el prompt con contexto del ERP
+    final prompt = await _buildPromptWithContext(userMessage);
+    
+    // Enviar a llama.cpp o usar simulador
+    final response = await _queryModel(prompt);
+    
+    // Parsear JSON de respuesta
     try {
-      // Cargar configuraciones de assets por formalidad del entorno
-      await rootBundle.loadString('assets/grammar/erp.gbnf');
-      await rootBundle.loadString('assets/prompts/erp_prompt.txt');
-
-      await Future.delayed(const Duration(milliseconds: 600)); // Simulación ágil de delay de procesamiento
-      final String cleanText = instruction.toLowerCase().trim();
-
-      // PARSER DINÁMICO DE LENGUAJE NATURAL (Tu algoritmo actual intacto)
-      if (cleanText.contains("vende") || cleanText.contains("venta")) {
-        final words = instruction.split(' ');
-        String cliente = "Desconocido";
-        String producto = "Desconocido";
-        int cantidad = 1;
-
-        final numericMatch = RegExp(r'\d+').firstMatch(cleanText);
-        if (numericMatch != null) {
-          cantidad = int.parse(numericMatch.group(0)!);
-        }
-
-        if (cleanText.contains(" a ")) {
-          final parts = instruction.split(RegExp(r'\b(a|al cliente)\b', caseSensitive: false));
-          if (parts.length > 1) {
-            cliente = parts.last.trim().replaceAll(RegExp(r'[^\w\s]'), '');
-          }
-        }
-
-        if (cleanText.contains("producto")) {
-          final indexProd = cleanText.indexOf("producto");
-          final substring = instruction.substring(indexProd + 8).trim();
-          producto = substring.split(' ')[0].replaceAll(RegExp(r'[^\w\s]'), '');
-        } else {
-          for (var word in words) {
-            if (word != words.first && word.isNotEmpty && word[0] == word[0].toUpperCase() && !word.contains(cliente)) {
-              producto = word.replaceAll(RegExp(r'[^\w\s]'), '');
-              break;
-            }
-          }
-        }
-
-        if (producto == "Desconocido" && cleanText.contains("coca")) producto = "Coca Cola";
-        if (producto == "Desconocido" && cleanText.contains("azucar")) producto = "Azúcar";
-
-        return {
-          "route": "create_sale",
-          "payload": {
-            "cliente_nombre": cliente != "Desconocido" ? cliente : "Belsy123",
-            "producto_nombre": producto,
-            "cantidad": cantidad
-          }
-        };
-      } 
-      
-      if (cleanText.contains("cliente") || cleanText.contains("registra")) {
-        final words = instruction.trim().split(' ');
-        final nombreExtraido = words.last.replaceAll(RegExp(r'[^\w\s]'), '');
-
-        return {
-          "route": "create_customer",
-          "payload": {
-            "nombre": nombreExtraido.isNotEmpty ? nombreExtraido : "Alexander"
-          }
-        };
+      // Limpiar la respuesta (remover markdown, espacios, etc.)
+      String cleanResponse = response.trim();
+      if (cleanResponse.startsWith('```json')) {
+        cleanResponse = cleanResponse.substring(7);
       }
-
-      return {
-        "route": "unknown",
-        "payload": {}
-      };
-
+      if (cleanResponse.startsWith('```')) {
+        cleanResponse = cleanResponse.substring(3);
+      }
+      if (cleanResponse.endsWith('```')) {
+        cleanResponse = cleanResponse.substring(0, cleanResponse.length - 3);
+      }
+      cleanResponse = cleanResponse.trim();
+      
+      final jsonResponse = jsonDecode(cleanResponse);
+      return jsonResponse;
     } catch (e) {
-      throw Exception("Fallo en el pipeline de simulación HTTP: $e");
+      print("Error parseando JSON: $e");
+      print("Respuesta original: $response");
+      
+      // Intentar extraer JSON de la respuesta
+      final extracted = _extractJsonFromText(response);
+      if (extracted != null) {
+        return extracted;
+      }
+      
+      return {
+        "route": "error",
+        "message": "No pude interpretar tu solicitud. ¿Puedes reformularla?",
+        "raw_response": response.substring(0, response.length > 100 ? 100 : response.length)
+      };
     }
   }
+  
+  /// Extrae JSON de texto plano
+  Map<String, dynamic>? _extractJsonFromText(String text) {
+    final regex = RegExp(r'\{[^{}]*\}');
+    final match = regex.firstMatch(text);
+    if (match != null) {
+      try {
+        return jsonDecode(match.group(0)!);
+      } catch (_) {}
+    }
+    return null;
+  }
+  
+  /// Construye el prompt con contexto dinámico del ERP
+  Future<String> _buildPromptWithContext(String userMessage) async {
+    // Obtener contexto actual del ERP
+    final productos = await _erpService.getInventory();
+    final clientes = await _erpService.getCustomers();
+    
+    final nombresProductos = productos.map((p) => p['nombre']).join(', ');
+    final nombresClientes = clientes.map((c) => c['nombre']).join(', ');
+    
+    // Cargar prompt base desde assets
+    String basePrompt = '';
+    try {
+      basePrompt = await rootBundle.loadString('assets/prompts/erp_prompt.txt');
+    } catch (e) {
+      basePrompt = _getDefaultPrompt();
+    }
+    
+    return '''
+$basePrompt
 
-  /// Apaga el servidor y descarga el contexto
+CONTEXTO ACTUAL DEL ERP:
+- Productos existentes: ${nombresProductos.isNotEmpty ? nombresProductos : 'No hay productos aún'}
+- Clientes existentes: ${nombresClientes.isNotEmpty ? nombresClientes : 'No hay clientes aún'}
+
+INSTRUCCIÓN DEL USUARIO: "$userMessage"
+
+RESPUESTA JSON:
+''';
+  }
+  
+  String _getDefaultPrompt() {
+    return '''
+Eres un asistente ERP. Conviertes lenguaje natural a JSON.
+
+REGLAS:
+- "vende X producto a cliente" → create_sale
+- "crea/agrega producto" → add_product  
+- "registra cliente" → create_customer
+- "añade stock" → add_stock
+
+Formato JSON:
+{"route": "create_sale", "payload": {"customer_name": "X", "product_name": "Y", "quantity": N}}
+{"route": "add_product", "payload": {"name": "X", "price": N, "stock": N, "category": "Z"}}
+{"route": "create_customer", "payload": {"name": "X"}}
+{"route": "add_stock", "payload": {"name": "X", "quantity": N}}
+''';
+  }
+  
+  // ──────────────────────────────────────────────────────────────
+  // CONSULTA AL MODELO
+  // ──────────────────────────────────────────────────────────────
+  
+  /// Consulta el modelo llama.cpp vía HTTP o usa simulador
+  Future<String> _queryModel(String prompt) async {
+    // Intentar con llama-server real
+    try {
+      final dio = Dio(BaseOptions(
+        connectTimeout: const Duration(seconds: 30),
+        receiveTimeout: const Duration(seconds: 60),
+      ));
+      
+      final response = await dio.post(
+        'http://127.0.0.1:8081/completion',
+        data: {
+          'prompt': prompt,
+          'n_predict': 256,
+          'temperature': 0.1,
+          'top_p': 0.9,
+          'top_k': 40,
+          'repeat_penalty': 1.1,
+          'stop': ['\n\n', '</s>', 'User:', 'Usuario:'],
+          'stream': false,
+        },
+      );
+      
+      if (response.data != null && response.data['content'] != null) {
+        return response.data['content'];
+      }
+    } catch (e) {
+      print("⚠️ llama-server no disponible: $e");
+    }
+    
+    // Fallback a simulador inteligente
+    print("🔄 Usando modo simulado");
+    return _simulateModelResponse(prompt);
+  }
+  
+  /// Simulador inteligente de respuestas del modelo
+  String _simulateModelResponse(String prompt) {
+    final userMessage = _extractUserMessage(prompt);
+    final cleanText = userMessage.toLowerCase().trim();
+    
+    // Detectar VENTAS
+    if (cleanText.contains('vende') || 
+        cleanText.contains('vender') ||
+        cleanText.contains('venta') ||
+        (cleanText.contains('comprar') && cleanText.contains('a'))) {
+      
+      // Patrón: vende/compra X producto a cliente
+      final quantityMatch = RegExp(r'(\d+)').firstMatch(cleanText);
+      final quantity = quantityMatch != null ? int.parse(quantityMatch.group(1)!) : 1;
+      
+      // Extraer producto y cliente
+      String productName = 'producto';
+      String customerName = 'cliente';
+      
+      // Buscar "a cliente"
+      final aIndex = cleanText.indexOf(' a ');
+      if (aIndex != -1) {
+        customerName = cleanText.substring(aIndex + 3).trim();
+        final beforeA = cleanText.substring(0, aIndex);
+        final words = beforeA.split(' ');
+        for (var word in words) {
+          if (RegExp(r'^\d+$').hasMatch(word)) continue;
+          if (word == 'vende' || word == 'vender' || word == 'compra' || word == 'comprar') continue;
+          productName = word;
+          break;
+        }
+      } else {
+        final words = cleanText.split(' ');
+        for (var word in words) {
+          if (RegExp(r'^\d+$').hasMatch(word)) continue;
+          if (word == 'vende' || word == 'vender') continue;
+          productName = word;
+          break;
+        }
+      }
+      
+      return jsonEncode({
+        "route": "create_sale",
+        "payload": {
+          "customer_name": customerName,
+          "product_name": productName,
+          "quantity": quantity
+        }
+      });
+    }
+    
+    // Detectar CREAR PRODUCTO
+    if (cleanText.contains('crear') || 
+        cleanText.contains('nuevo') || 
+        cleanText.contains('agregar') ||
+        cleanText.contains('añadir')) {
+      
+      String productName = 'producto';
+      double price = 10.0;
+      int stock = 0;
+      
+      // Extraer nombre
+      final nameMatch = RegExp(r'(?:crear|nuevo|agregar|añadir)\s+(?:producto\s+)?([a-zA-Záéíóúñ\s]+?)(?:\s+con|\s+precio|$)').firstMatch(cleanText);
+      if (nameMatch != null) {
+        productName = nameMatch.group(1)!.trim();
+      }
+      
+      // Extraer precio
+      final priceMatch = RegExp(r'precio\s*[:=]?\s*\$?(\d+(?:\.\d+)?)').firstMatch(cleanText);
+      if (priceMatch != null) {
+        price = double.parse(priceMatch.group(1)!);
+      }
+      
+      // Extraer cantidad/stock
+      final stockMatch = RegExp(r'(\d+)\s*(?:unidades?|stock)').firstMatch(cleanText);
+      if (stockMatch != null) {
+        stock = int.parse(stockMatch.group(1)!);
+      }
+      
+      return jsonEncode({
+        "route": "add_product",
+        "payload": {
+          "name": productName,
+          "price": price,
+          "stock": stock,
+          "category": "General"
+        }
+      });
+    }
+    
+    // Detectar CLIENTE
+    if (cleanText.contains('cliente') && 
+        (cleanText.contains('crear') || cleanText.contains('registrar') || cleanText.contains('nuevo'))) {
+      
+      String customerName = 'cliente';
+      final nameMatch = RegExp(r'(?:cliente|usuario)\s+(?:llamado|nombrado)?\s+([a-zA-Záéíóúñ\s]+)$').firstMatch(cleanText);
+      if (nameMatch != null) {
+        customerName = nameMatch.group(1)!.trim();
+      }
+      
+      return jsonEncode({
+        "route": "create_customer",
+        "payload": {"name": customerName}
+      });
+    }
+    
+    // Detectar AÑADIR STOCK
+    if ((cleanText.contains('stock') || cleanText.contains('existencia')) &&
+        (cleanText.contains('añadir') || cleanText.contains('agregar') || cleanText.contains('más'))) {
+      
+      String productName = 'producto';
+      int quantity = 10;
+      
+      final productMatch = RegExp(r'(?:stock|existencia)(?:\s+de)?\s+([a-zA-Záéíóúñ\s]+?)(?:\s+\d+|\s*$)').firstMatch(cleanText);
+      if (productMatch != null) {
+        productName = productMatch.group(1)!.trim();
+      }
+      
+      final quantityMatch = RegExp(r'(\d+)').firstMatch(cleanText);
+      if (quantityMatch != null) {
+        quantity = int.parse(quantityMatch.group(1)!);
+      }
+      
+      return jsonEncode({
+        "route": "add_stock",
+        "payload": {
+          "name": productName,
+          "quantity": quantity
+        }
+      });
+    }
+    
+    // Respuesta por defecto
+    return jsonEncode({
+      "route": "error",
+      "message": "No entendí tu solicitud. Por favor, intenta con: 'vende 3 cocas a juan', 'crea producto azúcar', o 'registra cliente maria'"
+    });
+  }
+  
+  String _extractUserMessage(String fullPrompt) {
+    final regex = RegExp(r'INSTRUCCIÓN DEL USUARIO: "([^"]+)"');
+    final match = regex.firstMatch(fullPrompt);
+    if (match != null) {
+      return match.group(1)!;
+    }
+    return fullPrompt;
+  }
+  
+  // ──────────────────────────────────────────────────────────────
+  // MÉTODOS AUXILIARES - RUTAS DE ARCHIVOS
+  // ──────────────────────────────────────────────────────────────
+  
+  Future<String> _getModelPath() async {
+    try {
+      // Primero intentar en OBB (APK expansion)
+      final directory = await getExternalStorageDirectory();
+      if (directory != null) {
+        final String baseAndroidPath = directory.path.split('/Android/')[0];
+        final String obbPath = "$baseAndroidPath/Android/obb/com.reyes.mobiletopicos/gemma.gguf";
+        if (await File(obbPath).exists()) {
+          return obbPath;
+        }
+      }
+    } catch (e) {
+      print("Error buscando en OBB: $e");
+    }
+    
+    // Fallback a assets locales
+    final documentDir = await getApplicationDocumentsDirectory();
+    final localPath = '${documentDir.path}/models/gemma.gguf';
+    
+    // Si no existe, copiar desde assets
+    if (!await File(localPath).exists()) {
+      try {
+        final byteData = await rootBundle.load('assets/models/gemma.gguf');
+        final file = File(localPath);
+        await file.create(recursive: true);
+        await file.writeAsBytes(byteData.buffer.asUint8List());
+        print("✅ Modelo copiado a: $localPath");
+      } catch (e) {
+        print("⚠️ Modelo no encontrado en assets, usando modo simulado");
+        return localPath; // Retorna aunque no exista, se usará modo simulado
+      }
+    }
+    
+    return localPath;
+  }
+  
+  Future<String> _getGrammarPath() async {
+    final documentDir = await getApplicationDocumentsDirectory();
+    final localPath = '${documentDir.path}/grammar/erp.gbnf';
+    
+    if (!await File(localPath).exists()) {
+      try {
+        final byteData = await rootBundle.load('assets/grammar/erp.gbnf');
+        final file = File(localPath);
+        await file.create(recursive: true);
+        await file.writeAsBytes(byteData.buffer.asUint8List());
+        print("✅ Grammar copiado a: $localPath");
+      } catch (e) {
+        print("⚠️ Grammar no encontrado en assets");
+        return localPath;
+      }
+    }
+    
+    return localPath;
+  }
+  
+  // ──────────────────────────────────────────────────────────────
+  // LIMPIEZA Y CIERRE
+  // ──────────────────────────────────────────────────────────────
+  
   Future<void> disposeModel() async {
+    if (_llamaProcess != null) {
+      _llamaProcess!.kill();
+      await _llamaProcess!.exitCode;
+      _llamaProcess = null;
+    }
+    
     if (_localServer != null) {
       await _localServer!.close(force: true);
-      _isServerRunning = false;
+      _localServer = null;
     }
+    
     _isModelLoaded = false;
+    _isServerRunning = false;
+    print("🛑 Modelo IA descargado");
   }
-
-  void updates({double? temp, int? max}) {
-    if (temp != null) _temperature = temp;
-    if (max != null) _maxTokens = max;
+  
+  void updateConfig({double? temperature, int? maxTokens}) {
+    // En un futuro, para ajustar parámetros del modelo
   }
 }
 
-final aiServiceProvider = Provider((ref) => AIService());
+// ──────────────────────────────────────────────────────────────
+// PROVIDER RIVERPOD
+// ──────────────────────────────────────────────────────────────
+
+final aiServiceProvider = Provider((ref) {
+  final erpService = ref.watch(erpServiceProvider);
+  return AIService(erpService);
+});

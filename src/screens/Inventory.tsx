@@ -5,27 +5,28 @@ import { inventarioApi, type Producto } from '../services/erpApi';
 
 // ─── Mock fallback ────────────────────────────────────────────────────────────
 const MOCK_PRODUCTOS: Producto[] = [
-  { id: 1, nombre: 'Coca Cola 2L',    precio: 3.50, stock: 120, categoria: 'Bebidas',   created_at: '2026-05-01T00:00:00' },
-  { id: 2, nombre: 'Agua 500ml',      precio: 1.20, stock: 8,   categoria: 'Bebidas',   created_at: '2026-05-01T00:00:00' },
-  { id: 3, nombre: 'Sprite 1.5L',     precio: 3.00, stock: 45,  categoria: 'Bebidas',   created_at: '2026-05-02T00:00:00' },
-  { id: 4, nombre: 'Pan Integral',    precio: 2.75, stock: 0,   categoria: 'Panadería', created_at: '2026-05-03T00:00:00' },
-  { id: 5, nombre: 'Aceite de Oliva', precio: 8.90, stock: 30,  categoria: 'Despensa',  created_at: '2026-05-03T00:00:00' },
-  { id: 6, nombre: 'Arroz 1kg',       precio: 1.80, stock: 5,   categoria: 'Despensa',  created_at: '2026-05-04T00:00:00' },
+  { id: 1, nombre: 'Coca Cola 2L', precio: 3.50, stock: 120, categoria: 'Bebidas', created_at: '2026-05-01T00:00:00' },
+  { id: 2, nombre: 'Agua 500ml', precio: 1.20, stock: 8, categoria: 'Bebidas', created_at: '2026-05-01T00:00:00' },
+  { id: 3, nombre: 'Sprite 1.5L', precio: 3.00, stock: 45, categoria: 'Bebidas', created_at: '2026-05-02T00:00:00' },
+  { id: 4, nombre: 'Pan Integral', precio: 2.75, stock: 0, categoria: 'Panadería', created_at: '2026-05-03T00:00:00' },
+  { id: 5, nombre: 'Aceite de Oliva Extra Virgen 750ml', precio: 8.90, stock: 30, categoria: 'Despensa', created_at: '2026-05-03T00:00:00' },
+  { id: 6, nombre: 'Arroz 1kg', precio: 1.80, stock: 5, categoria: 'Despensa', created_at: '2026-05-04T00:00:00' },
+  { id: 7, nombre: 'Leche Entera Deslactosada Sin Lactosa 1L', precio: 2.50, stock: 15, categoria: 'Lácteos', created_at: '2026-05-05T00:00:00' },
 ];
 
 function stockBadge(stock: number) {
   if (stock === 0) return { label: 'Sin stock', cls: 'bg-red-100 text-red-600 border-red-200' };
   if (stock <= 10) return { label: 'Stock bajo', cls: 'bg-amber-100 text-amber-700 border-amber-200' };
-  return             { label: 'En stock',   cls: 'bg-emerald-100 text-emerald-700 border-emerald-200' };
+  return { label: 'En stock', cls: 'bg-emerald-100 text-emerald-700 border-emerald-200' };
 }
 
 export function Inventory() {
   const navigate = useNavigate();
   const [products, setProducts] = useState<Producto[]>([]);
-  const [loading, setLoading]   = useState(true);
-  const [error, setError]       = useState<string | null>(null);
-  const [search, setSearch]     = useState('');
-  const [useMock, setUseMock]   = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const [useMock, setUseMock] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -59,12 +60,12 @@ export function Inventory() {
   return (
     <div className="flex flex-col h-full bg-slate-50 relative">
       {/* Header */}
-      <header className="px-6 pt-8 pb-4 bg-white border-b border-slate-200">
+      <header className="px-4 sm:px-6 pt-8 pb-4 bg-white border-b border-slate-200">
         <button onClick={() => navigate('/')} className="mb-3 flex items-center gap-1.5 text-slate-400 hover:text-slate-600 transition-colors text-sm">
           <ArrowLeft size={16} /> Inicio
         </button>
 
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between flex-wrap gap-3">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 bg-blue-100 rounded-xl flex items-center justify-center">
               <Package size={20} className="text-blue-600" />
@@ -109,54 +110,110 @@ export function Inventory() {
         )}
       </header>
 
-      {/* Column headers */}
-      <div className="grid grid-cols-[1fr_80px_90px] px-6 py-2 bg-slate-100 border-b border-slate-200 text-xs font-semibold text-slate-500 uppercase tracking-wider">
-        <span>Producto</span>
-        <span className="text-center">Stock</span>
-        <span className="text-right">Precio</span>
-      </div>
+      {/* Tabla - Versión responsiva */}
+      <div className="flex-1 overflow-y-auto">
+        {/* Header - hidden en móvil, visible en desktop */}
+        <div className="hidden sm:grid sm:grid-cols-[1fr_100px_110px] px-4 sm:px-6 py-3 bg-slate-100 border-b border-slate-200 text-xs font-semibold text-slate-500 uppercase tracking-wider sticky top-0 z-10">
+          <span>Producto</span>
+          <span className="text-center">Stock</span>
+          <span className="text-right">Precio</span>
+        </div>
 
-      {/* List */}
-      <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
-        {loading ? (
-          [...Array(5)].map((_, i) => (
-            <div key={i} className="px-6 py-4 animate-pulse flex justify-between items-center gap-4">
-              <div className="flex-1 space-y-2">
-                <div className="h-4 w-40 bg-slate-200 rounded" />
-                <div className="h-3 w-20 bg-slate-100 rounded" />
+        {/* Lista de productos */}
+        <div className="divide-y divide-slate-100">
+          {loading ? (
+            [...Array(5)].map((_, i) => (
+              <div key={i} className="px-4 sm:px-6 py-4 animate-pulse">
+                <div className="flex justify-between items-start gap-4">
+                  <div className="flex-1 space-y-2">
+                    <div className="h-4 w-40 bg-slate-200 rounded" />
+                    <div className="h-3 w-20 bg-slate-100 rounded" />
+                  </div>
+                  <div className="text-right">
+                    <div className="h-4 w-16 bg-slate-200 rounded mb-2" />
+                    <div className="h-6 w-14 bg-slate-200 rounded-full" />
+                  </div>
+                </div>
               </div>
-              <div className="h-6 w-16 bg-slate-200 rounded-full" />
-              <div className="h-4 w-14 bg-slate-200 rounded" />
+            ))
+          ) : filtered.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-20 text-slate-400">
+              <Package size={40} className="mb-3 opacity-30" />
+              <p className="text-sm">No se encontraron productos</p>
             </div>
-          ))
-        ) : filtered.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-20 text-slate-400">
-            <Package size={40} className="mb-3 opacity-30" />
-            <p className="text-sm">No se encontraron productos</p>
-          </div>
-        ) : (
-          filtered.map(p => {
-            const badge = stockBadge(p.stock);
-            return (
-              <div key={p.id} className="grid grid-cols-[1fr_80px_90px] px-6 py-4 bg-white hover:bg-blue-50/30 transition-colors items-center gap-4">
-                <div>
-                  <p className="font-semibold text-slate-800 text-sm">{p.nombre}</p>
-                  {p.categoria && <p className="text-xs text-slate-400 mt-0.5">{p.categoria}</p>}
-                  {p.descripcion && <p className="text-xs text-slate-300 mt-0.5 truncate">{p.descripcion}</p>}
+          ) : (
+            filtered.map(p => {
+              const badge = stockBadge(p.stock);
+              return (
+                <div key={p.id} className="px-4 sm:px-6 py-4 bg-white hover:bg-blue-50/30 transition-colors">
+                  {/* Vista móvil (stack) */}
+                  <div className="sm:hidden">
+                    <div className="flex justify-between items-start gap-3">
+                      <div className="flex-1">
+                        <p className="font-semibold text-slate-800 text-sm break-words">
+                          {p.nombre}
+                        </p>
+                        {p.categoria && (
+                          <p className="text-xs text-slate-400 mt-1">
+                            {p.categoria}
+                          </p>
+                        )}
+                        {p.descripcion && (
+                          <p className="text-xs text-slate-300 mt-1 break-words">
+                            {p.descripcion}
+                          </p>
+                        )}
+                      </div>
+                      <div className="text-right shrink-0">
+                        <p className="font-mono font-bold text-blue-600 text-sm">
+                          ${p.precio.toFixed(2)}
+                        </p>
+                        <div className="flex flex-col items-end gap-1 mt-2">
+                          <span className="font-mono font-bold text-slate-700 text-base">
+                            {p.stock}
+                          </span>
+                          <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border whitespace-nowrap ${badge.cls}`}>
+                            {badge.label}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Vista desktop (tabla) */}
+                  <div className="hidden sm:grid sm:grid-cols-[1fr_100px_110px] sm:items-center sm:gap-4">
+                    <div>
+                      <p className="font-semibold text-slate-800 text-sm break-words">
+                        {p.nombre}
+                      </p>
+                      {p.categoria && (
+                        <p className="text-xs text-slate-400 mt-0.5">
+                          {p.categoria}
+                        </p>
+                      )}
+                      {p.descripcion && (
+                        <p className="text-xs text-slate-300 mt-0.5 break-words">
+                          {p.descripcion}
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex flex-col items-center gap-1">
+                      <span className="font-mono font-bold text-slate-700 text-base">
+                        {p.stock}
+                      </span>
+                      <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border whitespace-nowrap ${badge.cls}`}>
+                        {badge.label}
+                      </span>
+                    </div>
+                    <p className="text-right font-mono font-bold text-blue-600 text-base whitespace-nowrap">
+                      ${p.precio.toFixed(2)}
+                    </p>
+                  </div>
                 </div>
-                <div className="flex flex-col items-center gap-1">
-                  <span className="font-mono font-bold text-slate-700 text-sm">{p.stock}</span>
-                  <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${badge.cls}`}>
-                    {badge.label}
-                  </span>
-                </div>
-                <p className="text-right font-mono font-bold text-blue-600 text-sm">
-                  ${p.precio.toFixed(2)}
-                </p>
-              </div>
-            );
-          })
-        )}
+              );
+            })
+          )}
+        </div>
       </div>
 
       {/* FAB → AI */}
