@@ -2,11 +2,16 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'com.reyes.mobiletopicos',
-  appName: 'proyTopicos',
+  appName: 'chatIAtopicos',
   webDir: 'dist',
   server: {
-    androidScheme: 'http',
+    androidScheme: 'https',
     cleartext: true
+  },
+  plugins: {
+    CapacitorHttp: {
+      enabled: true
+    },
   },
   android: {
     allowMixedContent: true

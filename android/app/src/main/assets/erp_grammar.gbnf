@@ -7,9 +7,14 @@ route ::=
     "\"create_customer\"" |
     "\"add_stock\"" |
     "\"update_product\"" |
-    "\"update_customer\"" |
+    "\"rename_product\"" |
     "\"create_purchase\"" |
-    "\"rename_product\""
+    "\"list_products\"" |
+    "\"search_product\"" |
+    "\"list_customers\"" |
+    "\"search_customer\"" |
+    "\"delete_product\"" |
+    "\"delete_customer\""
 
 # add_product
 add_product_data ::= "{" ws 
@@ -64,6 +69,30 @@ array ::= "[" ws (product_item ("," ws product_item)*)? ws "]"
 product_item ::= "{" ws 
     "\"name\"" ws ":" ws string ws "," ws 
     "\"quantity\"" ws ":" ws number 
+"}"
+
+list_products_data ::= "{" ws 
+    "\"category\"" ws ":" ws string 
+"}"
+
+search_product_data ::= "{" ws 
+    "\"name\"" ws ":" ws string 
+"}"
+
+list_customers_data ::= "{" ws 
+    "\"name\"" ws ":" ws string 
+"}"
+
+search_customer_data ::= "{" ws 
+    "\"name\"" ws ":" ws string 
+"}"
+
+delete_product_data ::= "{" ws 
+    "\"name\"" ws ":" ws string 
+"}"
+
+delete_customer_data ::= "{" ws 
+    "\"name\"" ws ":" ws string 
 "}"
 
 string ::= "\"" [^\"]* "\""

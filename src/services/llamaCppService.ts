@@ -4,81 +4,91 @@
  * Compatible con la API REST de llama-server (llama.cpp v2+):
  *   POST /completion  { prompt, grammar, ... }  → { content: string }
  *
- * El system prompt obliga a Gemma-2B/Qwen a responder ÚNICAMENTE con JSON
+ * El system prompt obliga a Qwen a responder ÚNICAMENTE con JSON
  * según el schema de rutas reconocidas por dispatchAiCommand.
  */
 
 import { Capacitor } from '@capacitor/core';
 
 // ─── Config ────────────────────────────────────────────────────────────────────
-// Detectar plataforma para usar la URL correcta
 const isAndroid = Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
-
-// En Android, el servidor llama-server corre en el mismo dispositivo en 127.0.0.1
-// En web/localhost, usar localhost
 export const LLAMA_BASE = isAndroid ? 'http://127.0.0.1:9999' : 'http://localhost:9999';
 
 console.log(`[llama] Plataforma: ${isAndroid ? 'Android' : 'Web'}, URL: ${LLAMA_BASE}`);
 
-// ─── System prompt (hard constraint → JSON-only) ──────────────────────────────
-const SYSTEM_PROMPT = `Eres el motor de NLP del sistema ERP "Aura". Tu ÚNICA tarea es convertir
-el texto del usuario en un objeto JSON que el ERP pueda procesar.
+// ─── System prompt (actualizado con todas las rutas) ──────────────────────────
+const SYSTEM_PROMPT = `Eres un asistente ERP. Convierte solicitudes a JSON.
 
-REGLAS ESTRICTAS:
-1. Responde ÚNICAMENTE con un objeto JSON válido. Sin texto adicional, sin explicaciones,
-   sin bloques de código, sin markdown.
-2. Usa exactamente uno de estos valores para el campo "route":
-   - "add_product"      → crear nuevo producto
-   - "create_sale"      → registrar venta (múltiples productos)
-   - "create_customer"  → crear cliente
-   - "add_stock"        → añadir stock a producto existente
-   - "update_product"   → cambiar precio de producto
-   - "rename_product"   → cambiar NOMBRE de producto
-   - "create_purchase"  → registrar compra
-   - "unknown"          → cuando no se entiende la intención
+REGLAS:
+- Usa "products" como ARRAY para múltiples productos en ventas, compras y add_stock
+- Usa "customer_name" para identificar al cliente
+- Usa "supplier" para identificar al proveedor
 
-SCHEMAS válidos por ruta:
+RUTAS DISPONIBLES:
 
-add_product:
-{"route":"add_product","name":"<nombre>","price":<number>,"stock":<int>,"category":"<cat>"}
+1. add_product - Crear productos
+   {"route":"add_product","products":[{"name":"X","price":N,"stock":N,"category":"X"}]}
 
-create_customer:
-{"route":"create_customer","name":"<nombre>","email":"<email>","phone":"<tel>","address":"<dir>"}
+2. create_sale - Vender productos
+   {"route":"create_sale","customer_name":"X","products":[{"name":"X","quantity":N}]}
 
-create_sale:
-{"route":"create_sale","customer_name":"<nombre>","product_name":"<nombre>","quantity":<int>}
+3. create_customer - Crear cliente
+   {"route":"create_customer","name":"X","email":"X","phone":"X"}
 
-create_purchase:
-{"route":"create_purchase","supplier":"<nombre>","product_name":"<nombre>","quantity":<int>,"price":<number>}
+4. create_purchase - Comprar productos
+   {"route":"create_purchase","supplier":"X","products":[{"name":"X","quantity":N,"price":N}]}
 
-add_stock:
-{"route":"add_stock","name":"<nombre>","quantity":<int>}
+5. add_stock - Añadir stock
+   {"route":"add_stock","products":[{"name":"X","quantity":N}]}
 
-update_product:
-{"route":"update_product","name":"<nombre>","price":<number>}
+6. update_product - Actualizar precio
+   {"route":"update_product","name":"X","price":N}
 
-unknown:
-{"route":"unknown","data":"<texto original>"}
+7. rename_product - Renombrar producto
+   {"route":"rename_product","old_name":"X","new_name":"X"}
+
+8. update_customer - Actualizar cliente
+   {"route":"update_customer","name":"X","new_name":"X","phone":"X","email":"X"}
+
+9. delete_product - Eliminar producto
+   {"route":"delete_product","name":"X"}
+
+10. delete_customer - Eliminar cliente
+    {"route":"delete_customer","name":"X"}
+
+11. list_products - Listar productos
+    {"route":"list_products"}
+
+12. search_product - Buscar producto
+    {"route":"search_product","query":"X"}
+
+13. list_customers - Listar clientes
+    {"route":"list_customers"}
+
+14. search_customer - Buscar cliente
+    {"route":"search_customer","query":"X"}
 
 EJEMPLOS:
 
-Usuario: "editar Coca Cola a Cocacola 2L precio 15"
-{"route":"rename_product","old_name":"Coca Cola","new_name":"Cocacola 2L"}
+"Vende 2 coca colas, 4 sprint y 1 Fanta a Pedro"
+{"route":"create_sale","customer_name":"Pedro","products":[{"name":"coca cola","quantity":2},{"name":"sprint","quantity":4},{"name":"fanta","quantity":1}]}
 
-Usuario: "cambiar nombre de Samsung a Samsung Galaxy S22"
-{"route":"rename_product","old_name":"Samsung","new_name":"Samsung Galaxy S22"}
+"Agregar 20 coca colas precio 10 stock 50, 30 pepsi precio 12 stock 60"
+{"route":"add_product","products":[{"name":"coca cola","price":10,"stock":50},{"name":"pepsi","price":12,"stock":60}]}
 
-Usuario: "renombrar producto Manzana a Apple"
-{"route":"rename_product","old_name":"Manzana","new_name":"Apple"}
+"Compra 30 Samsung S7 precio 1500 por Samsung inc"
+{"route":"create_purchase","supplier":"Samsung inc","products":[{"name":"Samsung S7","quantity":30,"price":1500}]}
 
-Usuario: "vende 3 coca colas a juan"
-{"route":"create_sale","customer_name":"juan","products":[{"name":"coca cola","quantity":3}]}
+"Añadir stock 50 coca colas y 30 pepsi"
+{"route":"add_stock","products":[{"name":"coca cola","quantity":50},{"name":"pepsi","quantity":30}]}
 
-Usuario: "vende 3 cocas, 2 fantas y 1 pepsi a karla"
-{"route":"create_sale","customer_name":"karla","products":[{"name":"coca","quantity":3},{"name":"fanta","quantity":2},{"name":"pepsi","quantity":1}]}
+"Busca monitor samsung"
+{"route":"search_product","query":"monitor samsung"}
 
-RESPONDE SOLO CON JSON, NADA MÁS.`;
+"Elimina el producto Coca Cola"
+{"route":"delete_product","name":"Coca Cola"}
 
+RESPONDE SOLO CON JSON.`;
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 export interface LlamaCompletionRequest {
@@ -102,7 +112,6 @@ export interface LlamaHealthResponse {
   status: 'ok' | 'loading model' | string;
 }
 
-// ─── Error class ──────────────────────────────────────────────────────────────
 export class LlamaError extends Error {
   constructor(message: string, public readonly cause?: unknown) {
     super(message);
@@ -115,7 +124,7 @@ export async function llamaHealthCheck(): Promise<boolean> {
   try {
     console.log(`[llama] Health check: ${LLAMA_BASE}/health`);
     const res = await fetch(`${LLAMA_BASE}/health`, {
-      signal: AbortSignal.timeout(3000),
+      signal: AbortSignal.timeout(10000),
     });
     if (!res.ok) return false;
     const body: LlamaHealthResponse = await res.json();
@@ -130,13 +139,14 @@ export async function llamaHealthCheck(): Promise<boolean> {
 
 // ─── JSON extraction (robust) ─────────────────────────────────────────────────
 function extractJson(raw: string): Record<string, any> {
-  // 1. Intentar parse directo
   const trimmed = raw.trim();
+
+  // 1. Intentar parse directo
   try {
     return JSON.parse(trimmed);
   } catch { /* continua */ }
 
-  // 2. Extraer primer bloque JSON del texto
+  // 2. Extraer múltiples JSONs y combinarlos
   const jsonObjects: any[] = [];
   const regex = /\{[^{}]*"route"[^{}]*\}/g;
   let match;
@@ -149,28 +159,23 @@ function extractJson(raw: string): Record<string, any> {
   }
 
   if (jsonObjects.length > 1) {
-    // Combinar múltiples ventas en una sola con array de productos
     const hasSales = jsonObjects.every(obj => obj.route === 'create_sale');
-
     if (hasSales) {
       const customerName = jsonObjects[0].customer_name;
       const products = jsonObjects.map(obj => ({
         name: obj.product_name,
         quantity: obj.quantity
       }));
-
       return {
         route: 'create_sale',
         customer_name: customerName,
         products: products
       };
     }
-
-    // Si no son todas ventas, devolver la primera
     return jsonObjects[0];
   }
 
-  // Buscar cualquier objeto JSON
+  // 3. Buscar cualquier objeto JSON
   const singleMatch = trimmed.match(/\{[\s\S]*\}/);
   if (singleMatch) {
     try {
@@ -178,26 +183,17 @@ function extractJson(raw: string): Record<string, any> {
     } catch { /* continua */ }
   }
 
-  // 3. Fallback: route unknown
+  // 4. Fallback
   console.warn('[llama] No se pudo extraer JSON de:', raw.substring(0, 200));
   return { route: 'unknown', data: raw };
 }
 
 // ─── Main inference call ──────────────────────────────────────────────────────
-/**
- * Envía el texto del usuario al servidor llama.cpp y devuelve el JSON
- * estructurado para el dispatcher del ERP.
- *
- * @param userText  Texto en lenguaje natural del usuario
- * @param grammar   Contenido GBNF opcional (cargado desde /erp_grammar.gbnf)
- * @param signal    AbortSignal para cancelación
- */
 export async function llamaInfer(
   userText: string,
   grammar?: string,
   signal?: AbortSignal
 ): Promise<Record<string, any>> {
-  // Construir prompt para Qwen/Gemma
   const prompt = `<|im_start|>system\n${SYSTEM_PROMPT}\n<|im_end|>\n<|im_start|>user\n${userText}\n<|im_end|>\n<|im_start|>assistant\n`;
 
   const body: LlamaCompletionRequest = {
@@ -206,7 +202,6 @@ export async function llamaInfer(
     top_p: 0.9,
     n_predict: 256,
     stop: ['<|im_end|>', '\n\n', '</s>'],
-    ...(grammar ? { grammar } : {}),
   };
 
   console.log(`[llama] Enviando prompt a ${LLAMA_BASE}/completion`);
@@ -223,8 +218,7 @@ export async function llamaInfer(
     if (err?.name === 'AbortError') throw err;
     console.error('[llama] Error de conexión:', err);
     throw new LlamaError(
-      `No se pudo conectar al servidor llama.cpp en ${LLAMA_BASE}. ` +
-      'Asegúrate de que el servicio LlamaService esté corriendo en el dispositivo.',
+      `No se pudo conectar al servidor llama.cpp en ${LLAMA_BASE}.`,
       err
     );
   }

@@ -27,6 +27,9 @@ public class LlamaService extends Service {
     private static final String MODEL_FILENAME = "qwen2.5-1.5b-instruct-q4_k_m.gguf";
     private static final String GRAMMAR_FILENAME = "erp_grammar.gbnf";
 
+    private static final String EXTERNAL_MODEL_PATH = "/storage/emulated/0/Android/obb/com.reyes.mobiletopicos/"
+            + MODEL_FILENAME;
+
     private Process serverProcess;
 
     @Override
@@ -52,45 +55,42 @@ public class LlamaService extends Service {
 
         new Thread(() -> {
             try {
-                // Copiar archivos desde assets si no existen
-                copyFileFromAssets(MODEL_FILENAME);
-                copyFileFromAssets(GRAMMAR_FILENAME);
+                // Forzar sobrescritura del grammar desde assets siempre
+                copyGrammarFromAssets();
 
-                File nativeLibDir = new File(getApplicationInfo().nativeLibraryDir);
-                String serverBinPath = new File(nativeLibDir, "libllama_server.so").getAbsolutePath();
-                File modeloPath = new File(getFilesDir(), MODEL_FILENAME);
-                File grammarPath = new File(getFilesDir(), GRAMMAR_FILENAME);
+                File modeloPath = new File(EXTERNAL_MODEL_PATH);
 
-                Log.i(TAG, "🚀 Ejecutando: " + serverBinPath);
-                Log.i(TAG, "🧠 Modelo: " + modeloPath.getAbsolutePath());
-                Log.i(TAG, "📖 Grammar: " + grammarPath.getAbsolutePath());
-
-                // Verificar que el grammar existe
-                if (!grammarPath.exists()) {
-                    Log.e(TAG, "❌ ARCHIVO GRAMMAR NO ENCONTRADO: " + grammarPath.getAbsolutePath());
+                if (!modeloPath.exists()) {
+                    Log.e(TAG, "❌ MODELO NO ENCONTRADO en: " + EXTERNAL_MODEL_PATH);
                     return;
                 }
 
-                ProcessBuilder pb = new ProcessBuilder(
-                        serverBinPath,
-                        "-m", modeloPath.getAbsolutePath(),
-                        "--grammar-file", grammarPath.getAbsolutePath(),
-                        "--grammar", "root",
-                        "--port", "9999",
-                        "--host", "0.0.0.0",
-                        "-c", "2048",
-                        "--temp", "0.1",
-                        "--top-p", "0.9",
-                        "-ngl", "20",
-                        "-b", "256",
-                        "--threads", "4");
+                Log.i(TAG, "✅ Modelo encontrado en: " + modeloPath.getAbsolutePath());
 
-                pb.redirectErrorStream(true);
-                pb.environment().put("LD_LIBRARY_PATH", getApplicationInfo().nativeLibraryDir);
-                pb.directory(getCacheDir());
+                File nativeLibDir = new File(getApplicationInfo().nativeLibraryDir);
+                String serverBinPath = new File(nativeLibDir, "libllama_server.so").getAbsolutePath();
+
+                Log.i(TAG, "🚀 Ejecutando: " + serverBinPath);
+
+                ProcessBuilder pb = new ProcessBuilder(
+        serverBinPath,
+        "--model", modeloPath.getAbsolutePath(),
+        "--port", "9999",
+        "--ctx-size", "1024",           // Reducido de 2048 a 512
+        "--threads", "2",              // Reducido de 4 a 2
+        "--parallel", "1",             // Solo 1 slot en lugar de 4
+        "--batch-size", "128",         // Lote más pequeño
+        "--no-mmap",                   // Evita mapeo de memoria
+        "--cache-ram", "0",            // Desactiva caché de prompt
+        "--no-warmup"                  // Salta el calentamiento inicial
+);
+
+pb.redirectErrorStream(true);
+pb.environment().put("LD_LIBRARY_PATH", getApplicationInfo().nativeLibraryDir);
+pb.directory(getCacheDir());
 
                 serverProcess = pb.start();
-                Log.i(TAG, "🔥 ¡MOTOR REAL LLAMA-SERVER CORRIENDO EN EL PUERTO 9999!");
+                Log.i(TAG, "🔥 ¡Proceso de comando inicializado en puerto 9999!");
 
                 BufferedReader reader = new BufferedReader(
                         new InputStreamReader(serverProcess.getInputStream()));
@@ -100,8 +100,8 @@ public class LlamaService extends Service {
                     if (line.contains("listening") || line.contains("HTTP server listening")) {
                         Log.i(TAG, "✅✅✅ SERVIDOR LISTO EN http://localhost:9999 ✅✅✅");
                     }
-                    if (line.contains("grammar") && line.contains("error")) {
-                        Log.e(TAG, "❌ ERROR EN GRAMMAR: " + line);
+                    if (line.contains("failed to parse grammar") || line.contains("error parsing grammar")) {
+                        Log.e(TAG, "❌ ALERTA: El motor rechazó las reglas GBNF. Revisa la sintaxis del archivo.");
                     }
                 }
 
@@ -114,18 +114,13 @@ public class LlamaService extends Service {
         }, "LlamaInitThread").start();
     }
 
-    private void copyFileFromAssets(String filename) {
-        File destFile = new File(getFilesDir(), filename);
-
-        // Si el archivo ya existe y tiene contenido, no copiar de nuevo
-        if (destFile.exists() && destFile.length() > 0) {
-            Log.i(TAG, "✅ Archivo ya existe: " + filename + " (" + destFile.length() + " bytes)");
-            return;
-        }
-
+    private void copyGrammarFromAssets() {
+        File destFile = new File(getFilesDir(), GRAMMAR_FILENAME);
         try {
             AssetManager assetManager = getAssets();
-            InputStream in = assetManager.open(filename);
+            InputStream in = assetManager.open(GRAMMAR_FILENAME);
+            
+            // Abrir sin 'true' asegura limpiar el archivo viejo por completo antes de escribir
             FileOutputStream out = new FileOutputStream(destFile);
 
             byte[] buffer = new byte[8192];
@@ -137,15 +132,9 @@ public class LlamaService extends Service {
             in.close();
             out.close();
 
-            Log.i(TAG, "✅ Archivo copiado: " + filename + " (" + destFile.length() + " bytes)");
+            Log.i(TAG, "🔄 Sincronización exitosa: " + GRAMMAR_FILENAME + " (" + destFile.length() + " bytes calculados)");
         } catch (IOException e) {
-            Log.e(TAG, "❌ Error copiando archivo " + filename + ": " + e.getMessage());
-
-            // Si el modelo no existe, mostrar mensaje claro
-            if (filename.equals(MODEL_FILENAME)) {
-                Log.e(TAG, "⚠️ MODELO NO ENCONTRADO. Descarga el archivo .gguf y colócalo en:");
-                Log.e(TAG, "   " + destFile.getAbsolutePath());
-            }
+            Log.e(TAG, "❌ Error crítico copiando grammar: " + e.getMessage());
         }
     }
 

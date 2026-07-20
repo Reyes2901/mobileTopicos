@@ -1,211 +1,152 @@
-# Aura ERP Mobile AI - Proyecto Dual (React + Flutter)
+# Aura ERP Mobile AI — AGENTS.md
 
-## Descripción General
+## 1. Descripción del proyecto
 
-Este es un proyecto multiplataforma educativo enfocado en tópicos de desarrollo móvil y aplicaciones con IA. Combina dos vertientes:
+App ERP móvil multiplataforma (React/Capacitor + Flutter) con modelo de IA local
+(llama.cpp / Gemma-2B). El usuario da órdenes en lenguaje natural (texto o voz);
+la IA las parsea, las encola por prioridad y las ejecuta una a una contra el ERP
+en FastAPI (AWS). Solo se hacen llamadas HTTP al ERP, el modelo corre 100% local.
 
-1. **flutter_erp**: Aplicación móvil Flutter con ERP e IA local integrada (Gemma-2B vía llama.cpp).
-2. **react-example** (`src/`): Aplicación web React (ERP) con AI Studio de Google Gemini, empaquetable como app móvil con **Capacitor**.
-
-App ID en Capacitor: `com.reyes.mobiletopicos`
-
----
-
-## Estructura del Proyecto
+## 2. Estructura de carpetas relevante
 
 ```
-aura-erp-mobile-ai/
-├── flutter_erp/                    # App móvil Flutter
-│   ├── pubspec.yaml                # Dependencias Flutter
-│   ├── assets/
-│   │   ├── models/gemma.gguf       # Modelo IA local
-│   │   ├── prompts/erp_prompt.txt
-│   │   └── grammar/erp.gbnf
-│   └── lib/
-│       ├── main.dart
-│       ├── config/                 # Configuración de la app
-│       ├── routes/
-│       │   └── router.dart         # Go Router
-│       ├── services/
-│       │   ├── ai_service.dart     # Integración Gemma-2B
-│       │   └── erp_service.dart    # Lógica ERP (Dio)
-│       └── presentation/
-│           └── screens/
-│               ├── splash_screen.dart
-│               ├── login_screen.dart
-│               ├── home_screen.dart
-│               ├── ai_home_screen.dart
-│               ├── customers_screen.dart
-│               ├── inventory_screen.dart
-│               └── settings_screen.dart
-├── src/                            # App React (web/Capacitor)
-│   ├── App.tsx                     # Router principal
-│   ├── main.tsx
-│   ├── index.css
-│   ├── components/
-│   │   └── Layout.tsx              # Shell con navegación
-│   ├── lib/
-│   │   └── utils.ts
-│   └── screens/
-│       ├── Dashboard.tsx
-│       ├── AIScreen.tsx            # Chat con Gemini API
-│       ├── Customers.tsx
-│       ├── Inventory.tsx
-│       ├── Settings.tsx
-│       └── Common.tsx              # Sales, Purchases, History, JsonPreview
-├── android/                        # Build Capacitor Android
-├── dist/                           # Output del build web
-├── index.html
-├── capacitor.config.ts             # Config Capacitor (appId, webDir)
-├── vite.config.ts                  # Vite + Tailwind v4 + alias @/
-├── tsconfig.json                   # Target ES2022, jsx react-jsx
-├── package.json
-├── .env.example                    # Plantilla de variables de entorno
-└── README.md
+src/
+├── lib/
+│   └── utils.ts                  # Utilidades compartidas (helpers puros, cn, formatters)
+├── components/
+│   ├── Layout.tsx                # Layout general de la app (navegación, shell)
+│   └── ai/
+│       └── AIAssistant.tsx       # Componente UI del asistente de IA
+├── screens/
+│   ├── AIScreen.tsx              # Pantalla principal de IA (chat, voz, cola de órdenes)
+│   ├── Dashboard.tsx             # Pantalla de dashboard / resumen
+│   ├── Customers.tsx             # Pantalla CRUD de clientes
+│   ├── Inventory.tsx             # Pantalla CRUD de inventario
+│   ├── Settings.tsx              # Pantalla de configuración
+│   └── Common.tsx                # Elementos comunes entre pantallas
+flutter_erp/lib/services/
+├── ai_service.dart               # Servicio de IA local (inferencia, parsing de órdenes)
+├── ai_tool_service.dart          # Tools/funciones que la IA puede invocar
+└── erp_service.dart              # Cliente HTTP hacia el ERP FastAPI
 ```
 
----
+- **`src/lib/`**: utilidades puras de TypeScript, sin dependencias de UI.
+- **`src/components/`**: componentes React reutilizables (UI). Subcarpeta `ai/` para componentes del asistente.
+- **`src/screens/`**: pantallas completas de la app React (una por ruta).
+- **`flutter_erp/lib/services/`**: servicios Dart (IA local, tools y cliente ERP) de la app Flutter.
 
-## Reglas Críticas de Desarrollo
+## 3. Contratos de los endpoints ERP reales
 
-> [!CAUTION]
-> Todo agente **DEBE** respetar estas reglas antes de generar o modificar código en este repositorio. Ignorarlas provocará errores de compilación o comportamiento inesperado.
+Todos los responses tienen wrapper: `{ success: boolean, message: string, data: T }`
 
-| # | Regla | Detalle |
-|---|---|---|
-| 1 | **Tailwind CSS v4** | Usamos la integración Vite (`@tailwindcss/vite`). **NO** busques ni crees un archivo `tailwind.config.js`; la configuración se realiza dentro de `index.css` y el plugin de Vite. |
-| 2 | **Alias `@/`** | El alias `@/` apunta a la **raíz del proyecto**, no a la carpeta `src/`. Ejemplo: `@/src/components/Layout` es correcto; `@/components/Layout` **NO** lo es. |
-| 3 | **Variables de Entorno** | `GEMINI_API_KEY` se expone al cliente vía `vite.config.ts` (`define: { ... process.env.GEMINI_API_KEY }`). Para desarrollo local se usa `.env.local`. En AI Studio, `GEMINI_API_KEY` y `APP_URL` se inyectan automáticamente desde los Secrets del panel. |
-| 4 | **HMR en AI Studio** | El Hot Module Replacement se desactiva automáticamente cuando `DISABLE_HMR=true`. No intentes forzar HMR en ese entorno. |
-| 5 | **Flutter SDK** | Se requiere versión **>= 3.0.0**. |
-| 6 | **App ID Capacitor** | El `appId` es `com.reyes.mobiletopicos`. No lo cambies sin coordinación. |
+### Clientes
 
----
+| Método | Path | Body / Params | Respuesta `data` |
+|--------|------|---------------|------------------|
+| POST   | `/api/clientes/`     | `{ nombre, telefono, email, direccion }` | `ClienteResponse` |
+| GET    | `/api/clientes/`     | `?skip` `?limit` `?nombre` | `ClienteResponse[]` |
+| GET    | `/api/clientes/{id}` | path: `cliente_id` | `ClienteResponse` |
+| PUT    | `/api/clientes/{id}` | `{ nombre, telefono, email, direccion }` | `ClienteResponse` |
+| DELETE | `/api/clientes/{id}` | path: `cliente_id` | `string` |
 
-## Stack Tecnológico
+### Inventario
 
-### React Web / Capacitor
+| Método | Path | Body / Params | Respuesta `data` |
+|--------|------|---------------|------------------|
+| POST   | `/api/inventario/`     | `{ nombre, descripcion, precio, stock, categoria }` | `ProductoResponse` |
+| GET    | `/api/inventario/`     | `?skip` `?limit` `?categoria` `?search` | `ProductoResponse[]` |
+| GET    | `/api/inventario/{id}` | path: `producto_id` | `ProductoResponse` |
+| PUT    | `/api/inventario/{id}` | `{ nombre, descripcion, precio, stock, categoria }` | `ProductoResponse` |
+| DELETE | `/api/inventario/{id}` | path: `producto_id` | `string` |
 
-| Categoría | Librería | Versión |
-|---|---|---|
-| Framework | React | ^19.0.1 |
-| Build | Vite | ^6.2.3 |
-| Lenguaje | TypeScript | ~5.8.2 |
-| Styling | Tailwind CSS v4 (plugin Vite) | ^4.1.14 |
-| Animaciones | Motion (motion/react) | ^12.23.24 |
-| Routing | React Router DOM | ^7.15.0 |
-| Backend | Express.js | ^4.21.2 |
-| AI | @google/genai | ^1.29.0 |
-| Charting | Recharts | ^3.8.1 |
-| UI Icons | Lucide React | ^0.546.0 |
-| Utilidades | clsx + tailwind-merge | ^2 / ^3 |
-| Mobile | Capacitor (core + android + cli) | ^8.3.4 |
+### Ventas
 
-### Flutter (Móvil)
+| Método | Path | Body / Params | Respuesta `data` |
+|--------|------|---------------|------------------|
+| POST   | `/api/ventas/`     | `{ cliente_id, productos: [{ producto_id, cantidad }] }` | `VentaResponse` |
+| GET    | `/api/ventas/`     | `?skip` `?limit` | `VentaResponse[]` |
+| GET    | `/api/ventas/{id}` | path: `venta_id` | `VentaResponse` |
 
-| Categoría | Paquete | Versión |
-|---|---|---|
-| Estado | flutter_riverpod + riverpod | ^2.4.9 |
-| Estado alt. | provider | ^6.1.1 |
-| Routing | go_router | ^12.1.3 |
-| HTTP | dio | ^5.3.3 |
-| Speech | speech_to_text | ^6.6.0 |
-| Permisos | permission_handler | ^11.1.0 |
-| Fuentes | google_fonts | ^6.1.0 |
-| Animaciones | flutter_spinkit | ^5.2.0 |
-| Storage | path_provider | ^2.1.1 |
-| Serialización | json_annotation + json_serializable | ^4.8.1 / ^6.7.1 |
-| IA Local | Gemma-2B GGUF vía llama.cpp FFI | (pseudo-package) |
+### Compras
 
----
+| Método | Path | Body / Params | Respuesta `data` |
+|--------|------|---------------|------------------|
+| POST   | `/api/compras/`     | `{ proveedor, productos: [{ producto_id, cantidad, precio_unitario }] }` | `CompraResponse` |
+| GET    | `/api/compras/`     | `?skip` `?limit` `?proveedor` | `CompraResponse[]` |
+| GET    | `/api/compras/{id}` | path: `compra_id` | `CompraResponse` |
 
-## Variables de Entorno
+## 4. ErpIntentType mapping (intent → endpoint)
 
-Crear `.env.local` en la raíz (ver `.env.example`):
+| Intent | Endpoint |
+|--------|----------|
+| `crear_cliente`      | `POST /api/clientes/` |
+| `buscar_cliente`     | `GET /api/clientes/` (param `nombre`) o `GET /api/clientes/{id}` |
+| `actualizar_cliente` | `PUT /api/clientes/{id}` |
+| `eliminar_cliente`   | `DELETE /api/clientes/{id}` |
+| `crear_producto`     | `POST /api/inventario/` |
+| `buscar_inventario`  | `GET /api/inventario/` (params `categoria`, `search`) |
+| `actualizar_stock`   | `PUT /api/inventario/{id}` (solo campo `stock`) |
+| `registrar_venta`    | `POST /api/ventas/` |
+| `consultar_venta`    | `GET /api/ventas/{id}` o `GET /api/ventas/` |
+| `registrar_compra`   | `POST /api/compras/` |
+| `consultar_compra`   | `GET /api/compras/{id}` o `GET /api/compras/` |
+
+## 5. Flujo de una orden completa
+
 ```
-GEMINI_API_KEY="tu_clave_aqui"
-APP_URL="http://localhost:3000"
+┌──────────────────┐
+│  Usuario         │
+│  (texto o voz)   │
+└────────┬─────────┘
+         │
+         ▼
+┌──────────────────────────┐
+│ SpeechInput / TextInput  │
+└────────┬─────────────────┘
+         │ string con la orden
+         ▼
+┌──────────────────┐
+│  parseOrders()   │  ← IA local clasifica intents y prioridad
+└────────┬─────────┘
+         │ ErpOrder[]
+         ▼
+┌──────────────────┐
+│   OrderQueue     │  ← cola ordenada por prioridad
+└────────┬─────────┘
+         │ una orden a la vez
+         ▼
+┌──────────────────────────┐
+│   erpExecutor loop       │
+│  ┌────────────────────┐  │
+│  │ IA local genera    │  │
+│  │ params del endpoint│  │
+│  └─────────┬──────────┘  │
+│            ▼             │
+│  ┌────────────────────┐  │
+│  │ HTTP fetch al ERP  │  │
+│  │ (FastAPI en AWS)   │  │
+│  └─────────┬──────────┘  │
+└────────────┼─────────────┘
+             │ { success, message, data }
+             ▼
+┌──────────────────┐
+│       UI         │  ← muestra resultado y avanza a la siguiente orden
+└──────────────────┘
 ```
-> En AI Studio, `GEMINI_API_KEY` y `APP_URL` se inyectan automáticamente desde los Secrets del panel.
 
----
+## 6. Variables de entorno requeridas
 
-## Rutas React (src/App.tsx)
+| Variable | Descripción |
+|----------|-------------|
+| `VITE_ERP_BASE_URL`   | URL base del FastAPI en AWS (sin slash final) |
+| `VITE_MODEL_ENDPOINT` | Endpoint del modelo llama.cpp local (ej: `http://localhost:8080/completion`) |
 
-| Path | Componente |
-|---|---|
-| `/` | `Dashboard` |
-| `/ai` | `AIScreen` (chat Gemini) |
-| `/customers` | `Customers` |
-| `/inventory` | `Inventory` |
-| `/sales` | `Sales` |
-| `/purchases` | `Purchases` |
-| `/history` | `History` |
-| `/settings` | `Settings` |
-| `/json-preview` | `JsonPreview` |
+## 7. Reglas para el agente
 
----
-
-## Scripts Disponibles
-
-```bash
-npm install          # Instalar dependencias
-npm run dev          # Dev server (http://localhost:3000, host 0.0.0.0)
-npm run build        # Build para producción / Capacitor sync
-npm run preview      # Preview del build
-npm run lint         # Verificar tipos TypeScript (tsc --noEmit)
-npm run clean        # Limpiar dist/ y server.js
-```
-
----
-
-## Configuración Inicial
-
-1. Instalar dependencias:
-   ```bash
-   npm install
-   ```
-
-2. Configurar API Key:
-   ```bash
-   cp .env.example .env.local
-   # Editar .env.local con tu GEMINI_API_KEY
-   ```
-
-3. Ejecutar en dev:
-   ```bash
-   npm run dev
-   ```
-
-4. (Opcional) Build + sync Capacitor Android:
-   ```bash
-   npm run build
-   npx cap sync android
-   npx cap open android
-   ```
-
----
-
-## Características Principales
-
-### React / Capacitor App
-- ERP web con módulos: Dashboard, Clientes, Inventario, Ventas, Compras, Historial
-- Chat con Google Gemini AI (`AIScreen`)
-- UI con Tailwind CSS v4 y animaciones Motion
-- Enrutamiento con React Router v7
-- Empaquetado móvil Android via Capacitor 8
-
-### Flutter App (`aura_erp_ai`)
-- ERP móvil con pantallas: Splash, Login, Home, AI Home, Clientes, Inventario, Settings
-- IA local con Gemma-2B GGUF (llama.cpp FFI)
-- Reconocimiento de voz (Speech-to-Text)
-- Gestión de estado con Riverpod
-- Navegación con Go Router
-- HTTP con Dio para servicios ERP
-
----
-
-## Notas Adicionales
-
-- La app React está desplegada en AI Studio: https://ai.studio/apps/92a6133c-ff44-4c4d-a78e-882e63cbf3c1
-- Última actualización de dependencias: **Mayo 2026**
+- No modificar archivos no mencionados en el task.
+- Vosk no debe aparecer en código nuevo.
+- Toda llamada HTTP al ERP usa `fetch` nativo con `Content-Type: application/json`.
+- El executor nunca para la cola por un error en una orden; continúa con la siguiente.
+- Todos los archivos `.ts`/`.tsx` deben pasar `tsc --noEmit` sin errores nuevos.
+- Los tests usan Vitest, no Jest.
+- Flutter: usar `speech_to_text` package (ya en pubspec) o Whisper FFI para audio.

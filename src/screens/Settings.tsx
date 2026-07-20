@@ -43,7 +43,7 @@ export function Settings() {
               <label className="text-sm font-medium text-slate-600">Endpoint ERP Python</label>
               <input
                 type="text"
-                defaultValue="http://192.168.0.9:8000/api"
+                defaultValue="https://0yu1n0i0hj.execute-api.us-east-1.amazonaws.com/api"
                 className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-sm font-mono text-slate-500"
               />
             </div>

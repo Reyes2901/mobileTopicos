@@ -1,5 +1,3 @@
-import * as webllm from '@mlc-ai/web-llm';
-
 export interface AIResult {
     route: 'add_product' | 'create_customer' | 'create_sale' | 'unknown';
     name?: string;
@@ -10,8 +8,8 @@ export interface AIResult {
 }
 
 class LlamaRealService {
-    private engine: any = null;
-    private grammar: string = '';
+    // Apuntamos al puerto local levantado por el LlamaService.java
+    private baseUrl = 'http://127.0.0.1:9999/v1'; 
     private isLoaded = false;
     private onProgress: (msg: string) => void = () => { };
 
@@ -21,46 +19,33 @@ class LlamaRealService {
         this.onProgress = onProgressCallback || (() => { });
 
         try {
-            this.onProgress('📥 Cargando grammar GBNF...');
+            this.onProgress('🔍 Verificando conexión con Qwen local...');
 
-            // Cargar grammar desde public/
-            const grammarResponse = await fetch('/erp_grammar.gbnf');
-            this.grammar = await grammarResponse.text();
-            this.onProgress('✅ Grammar GBNF cargado');
-
-            this.onProgress('🦙 Descargando Gemma 2B (~1.5GB)...');
-            this.onProgress('⏱️ Primera vez toma varios minutos');
-
-            // Inicializar WebLLM con Gemma
-            const initProgress = (report: any) => {
-                const percent = (report.progress * 100).toFixed(1);
-                this.onProgress(`📥 ${percent}% - ${report.text}`);
-            };
-
-            this.engine = await webllm.CreateMLCEngine(
-                'gemma-2-2b-it-q4f32_1',
-                {
-                    initProgressCallback: initProgress,
-                    logLevel: 'INFO',
-                }
-            );
+            // Hacemos un health check al servidor nativo para validar si ya levantó
+            const response = await fetch(`${this.baseUrl.replace('/v1', '')}/health`);
+            
+            if (!response.ok) {
+                throw new Error('El servidor local no responde todavía.');
+            }
 
             this.isLoaded = true;
-            this.onProgress('✅ Gemma 2B listo!');
+            this.onProgress('✅ Motor Qwen listo en puerto 9999!');
 
         } catch (error) {
-            console.error('Error cargando modelo:', error);
-            this.onProgress('❌ Error cargando Gemma');
-            throw error;
+            console.error('Error conectando al servidor nativo:', error);
+            this.onProgress('⏳ Esperando que el motor nativo inicie...');
+            // No bloqueamos con un throw permanente por si el servidor nativo está tardando en hacer el warmup
+            this.isLoaded = false; 
         }
     }
 
     async processText(input: string): Promise<AIResult> {
-        if (!this.engine) {
+        // Intentamos inicializar/verificar si no se ha hecho
+        if (!this.isLoaded) {
             await this.init();
         }
 
-        this.onProgress('🧠 Procesando con Gemma...');
+        this.onProgress('🧠 Procesando con Qwen Nativo...');
 
         const prompt = `Eres un asistente de ERP. Convierte el pedido en JSON.
 
@@ -73,27 +58,43 @@ Usuario: "${input}"
 Respuesta (SOLO JSON):`;
 
         try {
-            const response = await this.engine.chat.completions.create({
-                messages: [{ role: 'user', content: prompt }],
-                temperature: 0.1,
-                max_tokens: 200,
-                grammar: this.grammar,
+            // Consumimos el endpoint estándar de chat/completions del llama-server nativo
+            const response = await fetch(`${this.baseUrl}/chat/completions`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({
+                    messages: [{ role: 'user', content: prompt }],
+                    temperature: 0.1,
+                    max_tokens: 200,
+                    // Nota: El archivo grammar ya fue inyectado de forma nativa por el comando en Java,
+                    // por lo que no es estrictamente necesario enviarlo por aquí, pero lo dejamos estructurado.
+                })
             });
 
-            const content = response.choices[0].message.content;
-            console.log('Gemma:', content);
+            if (!response.ok) {
+                throw new Error(`Error en servidor nativo: ${response.statusText}`);
+            }
 
+            const result = await response.json();
+            const content = result.choices[0].message.content;
+            console.log('Qwen:', content);
+
+            // Extraer y procesar el JSON devuelto
             const jsonMatch = content.match(/\{[\s\S]*\}/);
             if (jsonMatch) {
                 const parsed = JSON.parse(jsonMatch[0]);
                 this.onProgress('✅ Listo');
+                this.isLoaded = true; // Confirmamos que el servidor está respondiendo bien
                 return parsed as AIResult;
             }
 
             return { route: 'unknown', data: input };
 
         } catch (error) {
-            console.error('Error:', error);
+            console.error('Error en fetch nativo, usando fallback:', error);
+            this.isLoaded = false; // Forzar verificación en la próxima llamada
             return this.fallbackParser(input);
         }
     }

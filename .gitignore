@@ -6,3 +6,6 @@ coverage/
 *.log
 .env*
 !.env.example
+android/app/src/main/assets/models/ggml-base.bin
+public/assets/models/ggml-base.bin
+public/erp_grammar.gbnf

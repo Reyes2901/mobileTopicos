@@ -1,14 +1,20 @@
+# ERP Grammar para forzar formato JSON exacto
 root ::= "{" ws route ws ":" ws data ws "}"
 
-# Rutas permitidas
 route ::= 
     "\"add_product\"" | 
     "\"create_sale\"" | 
     "\"create_customer\"" |
     "\"add_stock\"" |
     "\"update_product\"" |
-    "\"update_customer\"" |
-    "\"create_purchase\""
+    "\"rename_product\"" |
+    "\"create_purchase\"" |
+    "\"list_products\"" |
+    "\"search_product\"" |
+    "\"list_customers\"" |
+    "\"search_customer\"" |
+    "\"delete_product\"" |
+    "\"delete_customer\""
 
 # add_product
 add_product_data ::= "{" ws 
@@ -21,8 +27,7 @@ add_product_data ::= "{" ws
 # create_sale
 create_sale_data ::= "{" ws 
     "\"customer_name\"" ws ":" ws string ws "," ws 
-    "\"product_name\"" ws ":" ws string ws "," ws 
-    "\"quantity\"" ws ":" ws number 
+    "\"products\"" ws ":" ws array 
 "}"
 
 # create_customer
@@ -42,6 +47,12 @@ update_product_data ::= "{" ws
     "\"price\"" ws ":" ws number 
 "}"
 
+# rename_product - NUEVO
+rename_product_data ::= "{" ws 
+    "\"old_name\"" ws ":" ws string ws "," ws 
+    "\"new_name\"" ws ":" ws string 
+"}"
+
 # update_customer
 update_customer_data ::= "{" ws 
     "\"name\"" ws ":" ws string 
@@ -50,14 +61,40 @@ update_customer_data ::= "{" ws
 # create_purchase
 create_purchase_data ::= "{" ws 
     "\"supplier\"" ws ":" ws string ws "," ws 
-    "\"product_name\"" ws ":" ws string ws "," ws 
-    "\"quantity\"" ws ":" ws number ws "," ws 
-    "\"price\"" ws ":" ws number 
+    "\"products\"" ws ":" ws array 
 "}"
 
-data ::= add_product_data | create_sale_data | create_customer_data | add_stock_data | update_product_data | update_customer_data | create_purchase_data
+array ::= "[" ws (product_item ("," ws product_item)*)? ws "]"
 
-# Tipos base
+product_item ::= "{" ws 
+    "\"name\"" ws ":" ws string ws "," ws 
+    "\"quantity\"" ws ":" ws number 
+"}"
+
+list_products_data ::= "{" ws 
+    "\"category\"" ws ":" ws string 
+"}"
+
+search_product_data ::= "{" ws 
+    "\"name\"" ws ":" ws string 
+"}"
+
+list_customers_data ::= "{" ws 
+    "\"name\"" ws ":" ws string 
+"}"
+
+search_customer_data ::= "{" ws 
+    "\"name\"" ws ":" ws string 
+"}"
+
+delete_product_data ::= "{" ws 
+    "\"name\"" ws ":" ws string 
+"}"
+
+delete_customer_data ::= "{" ws 
+    "\"name\"" ws ":" ws string 
+"}"
+
 string ::= "\"" [^\"]* "\""
 number ::= [0-9]+ ("." [0-9]+)?
 ws ::= [ \t\n]*

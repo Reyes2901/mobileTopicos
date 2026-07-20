@@ -11,12 +11,14 @@
     "lint": "tsc --noEmit"
   },
   "dependencies": {
-    "@capacitor/android": "^8.3.4",
+    "@capacitor/android": "^8.4.0",
     "@capacitor/cli": "^8.3.4",
     "@capacitor/core": "^8.3.4",
+    "@capacitor/filesystem": "^8.0.0",
     "@google/genai": "^1.29.0",
     "@huggingface/inference": "^4.13.15",
     "@mlc-ai/web-llm": "^0.2.83",
+    "@ricky0123/vad-web": "^0.0.30",
     "@tailwindcss/vite": "^4.1.14",
     "@tensorflow/tfjs": "^4.22.0",
     "@vitejs/plugin-react": "^5.0.4",
@@ -24,6 +26,7 @@
     "clsx": "^2.1.1",
     "dotenv": "^17.2.3",
     "express": "^4.21.2",
+    "franc": "^6.2.0",
     "lucide-react": "^0.546.0",
     "motion": "^12.23.24",
     "react": "^19.0.1",
@@ -32,6 +35,7 @@
     "recharts": "^3.8.1",
     "tailwind-merge": "^3.6.0",
     "vite": "^6.2.3",
+    "capacitor-voice-recorder": "^7.0.6",
     "zustand": "^5.0.13"
   },
   "devDependencies": {

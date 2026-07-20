@@ -144,6 +144,14 @@ export async function healthCheck(): Promise<boolean> {
   }
 }
 
+// Normalizar string: minúsculas, sin tildes, sin plurales (solo si termina en 's')
+export function normalize(str: string): string {
+  return str
+    .toLowerCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '') // quitar tildes
+    .replace(/s$/, ''); // quitar 's' final (plural)
+}
+
 // ─── CLIENTES ─────────────────────────────────────────────────────────────────
 export const clientesApi = {
   list: (skip = 0, limit = 100, nombre?: string) =>
@@ -169,11 +177,12 @@ export const clientesApi = {
 
   searchByName: async (nombre: string): Promise<APIResponse<Cliente | null>> => {
     try {
-      const response = await clientesApi.list(0, 5, nombre);
+      const normalizedInput = normalize(nombre);
+      const response = await clientesApi.list(0, 100, normalizedInput);
       if (response.success && response.data) {
         const clientes = response.data as Cliente[];
         const exactMatch = clientes.find(
-          c => c.nombre.toLowerCase() === nombre.toLowerCase()
+          c => normalize(c.nombre) === normalizedInput
         );
         return {
           success: true,
@@ -221,11 +230,12 @@ export const inventarioApi = {
 
   searchByName: async (nombre: string): Promise<APIResponse<Producto | null>> => {
     try {
-      const response = await inventarioApi.list(0, 10, nombre);
+      const normalizedInput = normalize(nombre);
+      const response = await inventarioApi.list(0, 100, normalizedInput);
       if (response.success && response.data) {
         const productos = response.data as Producto[];
         const exactMatch = productos.find(
-          p => p.nombre.toLowerCase() === nombre.toLowerCase()
+          p => normalize(p.nombre) === normalizedInput
         );
         return {
           success: true,
@@ -348,337 +358,3 @@ export const comprasApi = {
       body: JSON.stringify(payload),
     }),
 };
-
-// ─── AI → ERP dispatcher (VERSIÓN CORREGIDA - RESUELVE NOMBRES A IDS) ─────────
-export async function dispatchAiCommand(aiJson: Record<string, any>): Promise<{
-  endpoint: string;
-  method: string;
-  payload: object;
-  response: APIResponse<unknown>;
-}> {
-  const route: string = aiJson.route ?? '';
-
-  switch (route) {
-    // ── Añadir producto (con verificación de duplicado) ────────────────────────
-    case 'add_product':
-    case 'create_product': {
-      const productName = aiJson.name ?? aiJson.nombre ?? 'Producto sin nombre';
-      const payload: ProductoCreate = {
-        nombre: productName,
-        precio: aiJson.price ?? aiJson.precio ?? 1,
-        stock: aiJson.quantity ?? aiJson.stock ?? 0,
-        categoria: aiJson.category ?? aiJson.categoria ?? 'General',
-        descripcion: aiJson.description ?? `Agregado por IA`,
-      };
-
-      // Verificar si ya existe
-      const existing = await inventarioApi.searchByName(productName);
-      if (existing.success && existing.data) {
-        const product = existing.data;
-        return {
-          endpoint: '/inventario/',
-          method: 'POST',
-          payload,
-          response: {
-            success: false,
-            message: `⚠️ EL PRODUCTO "${productName}" YA EXISTE (ID: ${product.id}, Stock: ${product.stock}). Usa "añadir stock" en su lugar.`,
-            data: product
-          }
-        };
-      }
-
-      const response = await inventarioApi.create(payload);
-      return { endpoint: '/inventario/', method: 'POST', payload, response };
-    }
-    // Dentro de dispatchAiCommand, añadir:
-
-    case 'rename_product': {
-      const oldName = aiJson.old_name ?? aiJson.nombre_viejo;
-      const newName = aiJson.new_name ?? aiJson.nombre_nuevo;
-
-      if (!oldName || !newName) {
-        throw new Error('Se requiere old_name y new_name para renombrar producto');
-      }
-
-      // Buscar producto por nombre viejo
-      const searchResult = await inventarioApi.searchByName(oldName);
-      if (!searchResult.success || !searchResult.data) {
-        return {
-          endpoint: '/inventario/search',
-          method: 'GET',
-          payload: { name: oldName },
-          response: {
-            success: false,
-            message: `❌ Producto "${oldName}" no encontrado`,
-            data: null
-          }
-        };
-      }
-
-      const product = searchResult.data;
-      const response = await inventarioApi.update(product.id, {
-        nombre: newName,
-        precio: product.precio,
-        stock: product.stock,
-        categoria: product.categoria || undefined
-      });
-
-      return {
-        endpoint: `/inventario/${product.id}`,
-        method: 'PUT',
-        payload: { old_name: oldName, new_name: newName },
-        response
-      };
-    }
-    // ── Añadir stock (resuelve nombre a ID) ────────────────────────────────────
-    case 'add_stock': {
-      const productName = aiJson.name ?? aiJson.nombre ?? aiJson.product_name;
-      const quantity = aiJson.quantity ?? aiJson.cantidad ?? 0;
-
-      if (!productName) {
-        throw new Error('Se requiere el nombre del producto para añadir stock');
-      }
-
-      const searchResult = await inventarioApi.searchByName(productName);
-      if (!searchResult.success || !searchResult.data) {
-        return {
-          endpoint: '/inventario/search',
-          method: 'GET',
-          payload: { name: productName },
-          response: {
-            success: false,
-            message: `❌ Producto "${productName}" no encontrado. ¿Deseas crearlo con "crear producto ${productName}"?`,
-            data: null
-          }
-        };
-      }
-
-      const product = searchResult.data;
-      const response = await inventarioApi.addStock(product.id, quantity);
-      return { endpoint: `/inventario/${product.id}/stock`, method: 'PUT', payload: { quantity }, response };
-    }
-
-    // ── Actualizar producto (resuelve nombre a ID) ─────────────────────────────
-    case 'update_product': {
-      const productName = aiJson.name ?? aiJson.nombre;
-      const newPrice = aiJson.price ?? aiJson.precio;
-
-      if (!productName) {
-        throw new Error('Se requiere el nombre del producto para actualizar');
-      }
-
-      const searchResult = await inventarioApi.searchByName(productName);
-      if (!searchResult.success || !searchResult.data) {
-        return {
-          endpoint: '/inventario/search',
-          method: 'GET',
-          payload: { name: productName },
-          response: {
-            success: false,
-            message: `❌ Producto "${productName}" no encontrado`,
-            data: null
-          }
-        };
-      }
-
-      const product = searchResult.data;
-      const response = await inventarioApi.updatePrice(product.id, newPrice);
-      return { endpoint: `/inventario/${product.id}/price`, method: 'PUT', payload: { price: newPrice }, response };
-    }
-
-    // ── Crear cliente (con verificación de duplicado) ──────────────────────────
-    case 'create_customer':
-    case 'add_client': {
-      const rawName: string = aiJson.name ?? aiJson.nombre ?? 'Cliente';
-      const payload: ClienteCreate = {
-        nombre: rawName,
-        email: aiJson.email ?? `${rawName.toLowerCase().replace(/\s+/g, '.')}@erp.local`,
-        telefono: aiJson.phone ?? aiJson.telefono ?? '00000000',
-        direccion: aiJson.address ?? aiJson.direccion ?? 'Pendiente',
-      };
-
-      // Verificar si ya existe
-      const existing = await clientesApi.searchByName(rawName);
-      if (existing.success && existing.data) {
-        return {
-          endpoint: '/clientes/',
-          method: 'POST',
-          payload,
-          response: {
-            success: false,
-            message: `⚠️ El cliente "${rawName}" YA EXISTE (ID: ${existing.data.id})`,
-            data: existing.data
-          }
-        };
-      }
-
-      const response = await clientesApi.create(payload);
-      return { endpoint: '/clientes/', method: 'POST', payload, response };
-    }
-
-    // ── Venta (resuelve nombres de cliente y producto a IDs) ───────────────────
-    // src/services/erpApi.ts - Actualizar create_sale y create_purchase
-
-    case 'create_sale': {
-      const customerName = aiJson.customer_name ?? aiJson.cliente_nombre;
-      const products = aiJson.products ?? aiJson.productos ?? [];
-      const singleProduct = aiJson.product_name;
-      const singleQuantity = aiJson.quantity ?? aiJson.cantidad ?? 1;
-
-      // Construir array de productos
-      let productosArray: { name: string; quantity: number }[] = [];
-
-      if (products.length > 0) {
-        // Usar array de productos
-        productosArray = products.map((p: any) => ({
-          name: p.name ?? p.product_name ?? p.nombre,
-          quantity: p.quantity ?? p.cantidad ?? 1
-        }));
-      } else if (singleProduct) {
-        // Producto único (formato antiguo)
-        productosArray = [{ name: singleProduct, quantity: singleQuantity }];
-      } else {
-        throw new Error('No se especificaron productos para la venta');
-      }
-
-      // Resolver cliente
-      let clienteId = aiJson.cliente_id;
-      if (!clienteId && customerName) {
-        const clientResult = await clientesApi.searchByName(customerName);
-        if (!clientResult.success || !clientResult.data) {
-          return {
-            endpoint: '/clientes/search',
-            method: 'GET',
-            payload: { name: customerName },
-            response: {
-              success: false,
-              message: `❌ Cliente "${customerName}" no encontrado. Créalo primero con "crear cliente ${customerName}"`,
-              data: null
-            }
-          };
-        }
-        clienteId = clientResult.data.id;
-      }
-
-      // Resolver cada producto
-      const resolvedProducts = [];
-      for (const item of productosArray) {
-        const productResult = await inventarioApi.searchByName(item.name);
-        if (!productResult.success || !productResult.data) {
-          return {
-            endpoint: '/inventario/search',
-            method: 'GET',
-            payload: { name: item.name },
-            response: {
-              success: false,
-              message: `❌ Producto "${item.name}" no encontrado. Créalo primero.`,
-              data: null
-            }
-          };
-        }
-
-        // Verificar stock
-        if (productResult.data.stock < item.quantity) {
-          return {
-            endpoint: '/inventario/stock',
-            method: 'GET',
-            payload: { productId: productResult.data.id, requested: item.quantity },
-            response: {
-              success: false,
-              message: `❌ Stock insuficiente para "${item.name}". Disponible: ${productResult.data.stock}, Solicitado: ${item.quantity}`,
-              data: productResult.data
-            }
-          };
-        }
-
-        resolvedProducts.push({
-          producto_id: productResult.data.id,
-          cantidad: item.quantity
-        });
-      }
-
-      const payload: VentaCreate = {
-        cliente_id: clienteId,
-        productos: resolvedProducts
-      };
-      const response = await ventasApi.create(payload);
-      return { endpoint: '/ventas/', method: 'POST', payload, response };
-    }
-
-    case 'create_purchase': {
-      const supplier = aiJson.supplier ?? aiJson.proveedor;
-      const products = aiJson.products ?? aiJson.productos ?? [];
-      const singleProduct = aiJson.product_name;
-      const singleQuantity = aiJson.quantity ?? 1;
-      const singlePrice = aiJson.price ?? aiJson.precio_unitario ?? 1;
-
-      // Construir array de productos
-      let productosArray: { name: string; quantity: number; price: number }[] = [];
-
-      if (products.length > 0) {
-        productosArray = products.map((p: any) => ({
-          name: p.name ?? p.product_name,
-          quantity: p.quantity ?? p.cantidad ?? 1,
-          price: p.price ?? p.precio_unitario ?? 1
-        }));
-      } else if (singleProduct) {
-        productosArray = [{ name: singleProduct, quantity: singleQuantity, price: singlePrice }];
-      } else {
-        throw new Error('No se especificaron productos para la compra');
-      }
-
-      // Resolver cada producto
-      const resolvedProducts = [];
-      for (const item of productosArray) {
-        let productoId = item.producto_id;
-
-        // Buscar por nombre si no hay ID
-        if (!productoId) {
-          const productResult = await inventarioApi.searchByName(item.name);
-          if (!productResult.success || !productResult.data) {
-            // Si no existe, crear el producto automáticamente
-            const newProduct = await inventarioApi.create({
-              nombre: item.name,
-              precio: item.price,
-              stock: 0,
-              categoria: 'General',
-              descripcion: `Creado automáticamente por compra`
-            });
-
-            if (newProduct.success && newProduct.data) {
-              productoId = newProduct.data.id;
-            } else {
-              return {
-                endpoint: '/inventario/search',
-                method: 'GET',
-                payload: { name: item.name },
-                response: {
-                  success: false,
-                  message: `❌ No se pudo crear el producto "${item.name}" para la compra`,
-                  data: null
-                }
-              };
-            }
-          } else {
-            productoId = productResult.data.id;
-          }
-        }
-
-        resolvedProducts.push({
-          producto_id: productoId,
-          cantidad: item.quantity,
-          precio_unitario: item.price
-        });
-      }
-
-      const payload: CompraCreate = {
-        proveedor: supplier || 'Proveedor IA',
-        productos: resolvedProducts
-      };
-      const response = await comprasApi.create(payload);
-      return { endpoint: '/compras/', method: 'POST', payload, response };
-    }
-    default:
-      throw new Error(`Ruta no reconocida: "${route}". Rutas válidas: add_product, add_stock, update_product, create_customer, create_sale, create_purchase`);
-  }
-}
